@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1015">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Vigie">
+<title>Vigie</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- Écran de connexion -->
+<div id="login" class="screen" hidden>
+  <form id="loginForm" class="login-card">
+    <div class="logo-big"><img src="icons/icon-192.png" alt=""></div>
+    <h1>Vigie</h1>
+    <p class="dim">Entrez votre code d'accès</p>
+    <input id="loginCode" inputmode="numeric" autocomplete="current-password" placeholder="Code" autofocus>
+    <button class="btn primary" type="submit">Entrer</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header id="top">
+    <div class="brand"><img src="icons/icon-192.png" alt=""><span>Vigie</span></div>
+    <button id="symBtn" class="sym" title="Rechercher un symbole">
+      <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 104.47 10l4.27 4.27 1.41-1.41-4.27-4.27A6 6 0 0010 4zm0 2a4 4 0 110 8 4 4 0 010-8z"/></svg>
+      <span id="symLogo"></span><span id="symName">…</span>
+    </button>
+    <div class="quote"><span id="symPrice"></span><span id="symChg"></span></div>
+    <div id="tfs" class="seg"></div>
+    <div class="spacer"></div>
+    <button id="alarmBtn" class="btn ghost" title="Nouvelle alarme"><span>🔔</span><span class="lbl">Alarme</span></button>
+    <button id="settingsBtn" class="btn ghost icon" title="Réglages">⚙</button>
+  </header>
+
+  <div id="favbar" hidden></div>
+  <div id="main">
+    <nav id="tools">
+      <button data-tool="cursor" class="active" title="Sélection (Échap)"><svg viewBox="0 0 24 24"><path d="M6 3l12 9-5.2.9 3 6.3-2.3 1-3-6.2L6 17.5z"/></svg></button>
+      <button data-tool="trend" title="Ligne de tendance"><svg viewBox="0 0 24 24"><path d="M4 19L20 5" stroke-width="2" stroke="currentColor"/><circle cx="4.5" cy="18.5" r="2.2"/><circle cx="19.5" cy="5.5" r="2.2"/></svg></button>
+      <button data-tool="ray" title="Demi-droite"><svg viewBox="0 0 24 24"><path d="M4 18L22 7" stroke-width="2" stroke="currentColor"/><circle cx="4.5" cy="17.5" r="2.2"/></svg></button>
+      <button data-tool="hline" title="Ligne horizontale (support / résistance)"><svg viewBox="0 0 24 24"><path d="M2 12h20" stroke-width="2" stroke="currentColor"/><circle cx="12" cy="12" r="2.2"/></svg></button>
+      <button data-tool="rect" title="Rectangle (zone)"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button data-tool="fib" title="Retracement de Fibonacci"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 9.5h18M3 13h18M3 19h18" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <button data-tool="alarm" title="Alarme : cliquez un prix sur le graphique">🔔</button>
+      <span class="sep"></span>
+      <label class="color" title="Couleur"><input id="colorPick" type="color" value="#4c9cff"></label>
+      <button id="delBtn" title="Supprimer le dessin sélectionné (Suppr)" disabled><svg viewBox="0 0 24 24"><path d="M9 3h6l1 2h4v2H4V5h4zm-3 6h12l-1 12H7z"/></svg></button>
+      <button id="clearBtn" title="Effacer tous les dessins de ce graphique"><svg viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20" stroke="currentColor" stroke-width="2"/></svg></button>
+    </nav>
+
+    <div id="chartWrap">
+      <div id="chart"></div>
+      <canvas id="overlay"></canvas>
+      <div id="legend"></div>
+      <div id="hint" hidden></div>
+      <div id="loading" hidden>Chargement…</div>
+    </div>
+
+    <aside id="side">
+      <div class="tabs">
+        <button data-tab="watch" class="active">Liste de suivi</button>
+        <button data-tab="alarms">Alarmes <span id="alarmCount" class="badge" hidden></span></button>
+      </div>
+      <section id="watchPanel" class="panel">
+        <div class="panel-head">
+          <span class="ph-actions"><button id="addSymBtn" class="btn tiny" title="Ajouter un symbole">＋ Symbole</button><button id="addGroupBtn" class="btn tiny" title="Nouveau groupe">＋ Groupe</button></span>
+          <span class="dim small right">Prix</span><span class="dim small right">Var.</span>
+        </div>
+        <ul id="watchList" class="list"></ul>
+      </section>
+      <section id="alarmsPanel" class="panel" hidden>
+        <div class="panel-head single">
+          <button id="newAlarmBtn2" class="btn tiny wide">＋ Nouvelle alarme</button>
+        </div>
+        <ul id="alarmList" class="list"></ul>
+      </section>
+    </aside>
+  </div>
+
+  <nav id="bottomNav">
+    <button data-view="chart" class="active"><span>📈</span>Graphique</button>
+    <button data-view="watch"><span>☰</span>Liste</button>
+    <button data-view="alarms"><span>🔔</span>Alarmes</button>
+    <button data-view="settings"><span>⚙</span>Réglages</button>
+  </nav>
+</div>
+
+<!-- Recherche -->
+<dialog id="searchDlg" class="dlg">
+  <div class="dlg-head"><input id="searchInput" placeholder="Rechercher : bitcoin, NVDA, apple, S&amp;P 500…" autocomplete="off"><button class="btn ghost icon" data-close>✕</button></div>
+  <ul id="searchResults" class="list results"></ul>
+  <p class="dim small pad">Cryptos via Binance · actions, indices et ETF via Yahoo Finance</p>
+</dialog>
+
+<!-- Nouvelle alarme -->
+<dialog id="alarmDlg" class="dlg small">
+  <form method="dialog" id="alarmForm">
+    <div class="dlg-title">Nouvelle alarme</div>
+    <div class="field"><label>Symbole</label><div id="alarmSym" class="strong"></div><div id="alarmCur" class="dim small"></div></div>
+    <div class="field"><label for="alarmPrice">Prix cible</label><input id="alarmPrice" inputmode="decimal" required></div>
+    <div class="field"><label for="alarmNote">Note (facultatif)</label><input id="alarmNote" maxlength="120" placeholder="ex : cassure de la résistance"></div>
+    <p class="dim small">Le sens (hausse ou baisse) est déduit du prix actuel. L'alarme sonne une fois puis se désactive.</p>
+    <div class="row end"><button class="btn ghost" value="cancel" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Créer l'alarme</button></div>
+  </form>
+</dialog>
+
+<!-- Réglages -->
+<dialog id="settingsDlg" class="dlg">
+  <div class="dlg-head"><div class="dlg-title">Réglages</div><button class="btn ghost icon" data-close>✕</button></div>
+  <div class="dlg-body">
+    <h3>Alertes Telegram</h3>
+    <p id="tgStatus" class="status"></p>
+    <ol class="steps small">
+      <li>Dans Telegram, ouvrez <b>@BotFather</b>, envoyez <code>/newbot</code> et suivez les étapes. Il vous donne un <b>jeton</b>.</li>
+      <li>Collez le jeton ici puis enregistrez :
+        <div class="row"><input id="tgToken" placeholder="123456789:AA…" autocomplete="off"><button id="tgSave" class="btn">Enregistrer</button></div></li>
+      <li>Ouvrez votre nouveau bot dans Telegram et envoyez-lui <code>/start</code>, puis :
+        <div class="row"><button id="tgDetect" class="btn">Détecter ma conversation</button><button id="tgTest" class="btn">Envoyer un test</button></div></li>
+    </ol>
+
+    <h3>Application Windows</h3>
+    <p class="small">Le bandeau de prix et l'icône près de l'horloge, reliés à ce serveur.</p>
+    <div class="row"><a class="btn primary" href="download/VigieBar.exe" download>⬇ Télécharger VigieBar.exe</a></div>
+    <p class="small dim">Au premier lancement, indiquez :<br>Adresse du serveur : <code id="srvUrl"></code><br>Code d'accès : celui que vous utilisez ici.</p>
+
+    <h3>Téléphone</h3>
+    <p class="small dim">Ouvrez ce site dans Chrome (Android) ou Safari (iPhone), puis « Ajouter à l'écran d'accueil ». Vigie s'ouvrira comme une application.</p>
+
+    <h3>Session</h3>
+    <button id="logoutBtn" class="btn ghost">Se déconnecter de cet appareil</button>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

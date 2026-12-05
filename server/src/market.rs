@@ -1,0 +1,617 @@
+//! Données de marché : Binance (cryptos, symboles "BINANCE:XXX") et Yahoo Finance (actions, indices, ETF…).
+use rand::{Rng, SeedableRng};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Candle {
+    pub time: i64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub volume: f64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Candles {
+    pub symbol: String,
+    pub name: String,
+    pub currency: String,
+    pub tf: String,
+    pub candles: Vec<Candle>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Quote {
+    pub price: f64,
+    pub change_pct: f64,
+    pub currency: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct SearchItem {
+    pub symbol: String,
+    pub name: String,
+    pub exchange: String,
+    pub kind: String,
+}
+
+pub const TIMEFRAMES: [&str; 11] = ["1m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M", "3M"];
+
+fn tf_seconds(tf: &str) -> i64 {
+    match tf {
+        "1m" => 60,
+        "5m" => 300,
+        "15m" => 900,
+        "30m" => 1800,
+        "1h" => 3600,
+        "2h" => 7200,
+        "4h" => 14400,
+        "1d" => 86400,
+        "1w" => 604800,
+        "1M" => 2_629_800,
+        _ => 7_889_400,
+    }
+}
+
+type Res<T> = Result<T, String>;
+
+pub struct Market {
+    http: reqwest::Client,
+    mock: bool,
+    candles_cache: Mutex<HashMap<String, (Instant, Arc<Candles>)>>,
+    quotes_cache: Mutex<HashMap<String, (Instant, Quote)>>,
+    /// (symbole, base, quote) des paires Binance actives
+    binance_pairs: Mutex<Option<(Instant, Arc<Vec<(String, String, String)>>)>>,
+}
+
+const BINANCE_HOSTS: [&str; 2] = ["https://api.binance.com", "https://data-api.binance.vision"];
+const YAHOO_HOSTS: [&str; 2] = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"];
+
+impl Market {
+    pub fn new(mock: bool) -> Market {
+        let http = reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+            .timeout(Duration::from_secs(12))
+            .build()
+            .expect("client http");
+        Market {
+            http,
+            mock,
+            candles_cache: Mutex::new(HashMap::new()),
+            quotes_cache: Mutex::new(HashMap::new()),
+            binance_pairs: Mutex::new(None),
+        }
+    }
+
+    async fn get_json(&self, hosts: &[&str], path: &str) -> Res<Value> {
+        let mut last = String::new();
+        for h in hosts {
+            match self.http.get(format!("{h}{path}")).send().await {
+                Ok(r) if r.status().is_success() => {
+                    return r.json::<Value>().await.map_err(|e| e.to_string());
+                }
+                Ok(r) => last = format!("HTTP {} sur {h}", r.status()),
+                Err(e) => last = e.to_string(),
+            }
+        }
+        Err(last)
+    }
+
+    // ------------------------------------------------------------------ bougies
+    pub async fn candles(&self, symbol: &str, tf: &str) -> Res<Arc<Candles>> {
+        let tf = if TIMEFRAMES.contains(&tf) { tf } else { "1d" };
+        let key = format!("{symbol}|{tf}");
+        let ttl = if tf_seconds(tf) <= 900 { 8 } else { 20 };
+        if let Some((t, c)) = self.candles_cache.lock().unwrap().get(&key) {
+            if t.elapsed() < Duration::from_secs(ttl) {
+                return Ok(c.clone());
+            }
+        }
+        let c = if self.mock {
+            mock_candles(symbol, tf)
+        } else if let Some(pair) = symbol.strip_prefix("BINANCE:") {
+            self.binance_candles(pair, tf).await?
+        } else {
+            self.yahoo_candles(symbol, tf).await?
+        };
+        let c = Arc::new(c);
+        self.candles_cache.lock().unwrap().insert(key, (Instant::now(), c.clone()));
+        Ok(c)
+    }
+
+    async fn binance_candles(&self, pair: &str, tf: &str) -> Res<Candles> {
+        let pair = sanitize(pair);
+        let interval = if tf == "3M" { "1M" } else { tf };
+        let v = self
+            .get_json(&BINANCE_HOSTS, &format!("/api/v3/klines?symbol={pair}&interval={interval}&limit=1000"))
+            .await?;
+        let rows = v.as_array().ok_or("réponse Binance inattendue")?;
+        let f = |x: &Value| x.as_str().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+        let candles: Vec<Candle> = rows
+            .iter()
+            .filter_map(|r| {
+                let r = r.as_array()?;
+                Some(Candle {
+                    time: r.first()?.as_i64()? / 1000,
+                    open: f(&r[1]),
+                    high: f(&r[2]),
+                    low: f(&r[3]),
+                    close: f(&r[4]),
+                    volume: f(&r[5]),
+                })
+            })
+            .collect();
+        let candles = if tf == "3M" { aggregate_quarters(&candles) } else { candles };
+        let (base, quote) = self.split_pair(&pair).await;
+        Ok(Candles {
+            symbol: format!("BINANCE:{pair}"),
+            name: format!("{base} / {quote}"),
+            currency: currency_of_quote(&quote),
+            tf: tf.into(),
+            candles,
+        })
+    }
+
+    async fn yahoo_candles(&self, symbol: &str, tf: &str) -> Res<Candles> {
+        let (interval, range) = match tf {
+            "1m" => ("1m", "5d"),
+            "5m" => ("5m", "1mo"),
+            "15m" => ("15m", "1mo"),
+            "30m" => ("30m", "1mo"),
+            "1h" => ("60m", "1y"),
+            "2h" => ("60m", "1y"),
+            "4h" => ("60m", "2y"),
+            "1d" => ("1d", "10y"),
+            "1w" => ("1wk", "max"),
+            "1M" => ("1mo", "max"),
+            _ => ("3mo", "max"),
+        };
+        let v = self
+            .get_json(
+                &YAHOO_HOSTS,
+                &format!(
+                    "/v8/finance/chart/{}?interval={interval}&range={range}&includePrePost=false",
+                    urlenc(symbol)
+                ),
+            )
+            .await?;
+        let res = &v["chart"]["result"][0];
+        if res.is_null() {
+            return Err(format!("symbole inconnu : {symbol}"));
+        }
+        let ts = res["timestamp"].as_array().cloned().unwrap_or_default();
+        let q = &res["indicators"]["quote"][0];
+        let col = |k: &str, i: usize| q[k][i].as_f64();
+        let mut candles: Vec<Candle> = Vec::with_capacity(ts.len());
+        for (i, t) in ts.iter().enumerate() {
+            let (Some(t), Some(o), Some(h), Some(l), Some(c)) =
+                (t.as_i64(), col("open", i), col("high", i), col("low", i), col("close", i))
+            else {
+                continue;
+            };
+            candles.push(Candle { time: t, open: o, high: h, low: l, close: c, volume: col("volume", i).unwrap_or(0.0) });
+        }
+        if tf == "4h" {
+            candles = aggregate(&candles, 14400);
+        } else if tf == "2h" {
+            candles = aggregate(&candles, 7200);
+        }
+        let meta = &res["meta"];
+        Ok(Candles {
+            symbol: symbol.into(),
+            name: yahoo_name(meta, symbol),
+            currency: meta["currency"].as_str().unwrap_or("USD").to_string(),
+            tf: tf.into(),
+            candles,
+        })
+    }
+
+    // ------------------------------------------------------------------ cotations
+    pub async fn quotes(&self, symbols: &[String]) -> HashMap<String, Quote> {
+        let mut out = HashMap::new();
+        let mut missing: Vec<String> = vec![];
+        {
+            let cache = self.quotes_cache.lock().unwrap();
+            for s in symbols {
+                match cache.get(s) {
+                    Some((t, q)) if t.elapsed() < Duration::from_secs(8) => {
+                        out.insert(s.clone(), q.clone());
+                    }
+                    _ => missing.push(s.clone()),
+                }
+            }
+        }
+        if missing.is_empty() {
+            return out;
+        }
+        let mut fresh: HashMap<String, Quote> = HashMap::new();
+        if self.mock {
+            for s in &missing {
+                fresh.insert(s.clone(), mock_quote(s));
+            }
+        } else {
+            let (bin, yah): (Vec<_>, Vec<_>) = missing.iter().partition(|s| s.starts_with("BINANCE:"));
+            if !bin.is_empty() {
+                if let Ok(q) = self.binance_quotes(&bin).await {
+                    fresh.extend(q);
+                }
+            }
+            let futs = yah.iter().map(|s| async move { (s.to_string(), self.yahoo_quote(s).await) });
+            for (s, q) in futures_util::future::join_all(futs).await {
+                if let Ok(q) = q {
+                    fresh.insert(s, q);
+                }
+            }
+        }
+        let mut cache = self.quotes_cache.lock().unwrap();
+        for (s, q) in fresh {
+            cache.insert(s.clone(), (Instant::now(), q.clone()));
+            out.insert(s, q);
+        }
+        out
+    }
+
+    async fn binance_quotes(&self, syms: &[&String]) -> Res<HashMap<String, Quote>> {
+        let pairs: Vec<String> = syms.iter().map(|s| sanitize(s.trim_start_matches("BINANCE:"))).collect();
+        let list = serde_json::to_string(&pairs).unwrap();
+        let v = self.get_json(&BINANCE_HOSTS, &format!("/api/v3/ticker/24hr?symbols={}", urlenc(&list))).await?;
+        let mut out = HashMap::new();
+        for t in v.as_array().cloned().unwrap_or_default() {
+            let pair = t["symbol"].as_str().unwrap_or_default().to_string();
+            let p = t["lastPrice"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+            let c = t["priceChangePercent"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+            let (base, quote) = self.split_pair(&pair).await;
+            out.insert(
+                format!("BINANCE:{pair}"),
+                Quote { price: p, change_pct: c, currency: currency_of_quote(&quote), name: format!("{base} / {quote}") },
+            );
+        }
+        Ok(out)
+    }
+
+    async fn yahoo_quote(&self, symbol: &str) -> Res<Quote> {
+        let v = self
+            .get_json(&YAHOO_HOSTS, &format!("/v8/finance/chart/{}?interval=1d&range=5d", urlenc(symbol)))
+            .await?;
+        let res = &v["chart"]["result"][0];
+        let meta = &res["meta"];
+        let price = meta["regularMarketPrice"].as_f64().ok_or("pas de prix")?;
+        // Clôture précédente : avant-dernière bougie journalière si possible
+        let closes: Vec<f64> = res["indicators"]["quote"][0]["close"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
+            .unwrap_or_default();
+        let prev = if closes.len() >= 2 { closes[closes.len() - 2] } else { meta["chartPreviousClose"].as_f64().unwrap_or(price) };
+        Ok(Quote {
+            price,
+            change_pct: if prev > 0.0 { (price / prev - 1.0) * 100.0 } else { 0.0 },
+            currency: meta["currency"].as_str().unwrap_or("USD").to_string(),
+            name: yahoo_name(meta, symbol),
+        })
+    }
+
+    // ------------------------------------------------------------------ recherche
+    pub async fn search(&self, q: &str) -> Vec<SearchItem> {
+        let q = q.trim();
+        if q.is_empty() {
+            return vec![];
+        }
+        if self.mock {
+            return mock_search(q);
+        }
+        let mut out = vec![];
+        // Cryptos Binance
+        let up = q.to_uppercase().replace(['/', ' ', '-'], "");
+        if let Ok(pairs) = self.binance_pairs().await {
+            let mut hits: Vec<&(String, String, String)> = pairs
+                .iter()
+                .filter(|(s, b, _)| b == &up || s.starts_with(&up))
+                .collect();
+            let rank = |q: &str| match q { "EUR" => 0, "USDT" => 1, "USDC" => 2, _ => 3 };
+            hits.sort_by_key(|(s, b, qu)| (b != &up, s.len(), rank(qu)));
+            for (s, b, qu) in hits.into_iter().take(6) {
+                out.push(SearchItem {
+                    symbol: format!("BINANCE:{s}"),
+                    name: format!("{b} / {qu}"),
+                    exchange: "Binance".into(),
+                    kind: "crypto".into(),
+                });
+            }
+        }
+        // Actions / indices / ETF via Yahoo
+        if let Ok(v) = self
+            .get_json(&YAHOO_HOSTS, &format!("/v1/finance/search?q={}&quotesCount=12&newsCount=0&listsCount=0", urlenc(q)))
+            .await
+        {
+            for it in v["quotes"].as_array().cloned().unwrap_or_default() {
+                let Some(sym) = it["symbol"].as_str() else { continue };
+                let kind = match it["quoteType"].as_str().unwrap_or("") {
+                    "EQUITY" => "action",
+                    "ETF" => "etf",
+                    "INDEX" => "indice",
+                    "CRYPTOCURRENCY" => "crypto",
+                    "CURRENCY" => "devise",
+                    "FUTURE" => "future",
+                    "MUTUALFUND" => "fonds",
+                    _ => continue,
+                };
+                out.push(SearchItem {
+                    symbol: sym.into(),
+                    name: it["longname"].as_str().or(it["shortname"].as_str()).unwrap_or(sym).into(),
+                    exchange: it["exchDisp"].as_str().unwrap_or("").into(),
+                    kind: kind.into(),
+                });
+            }
+        }
+        out
+    }
+
+    async fn binance_pairs(&self) -> Res<Arc<Vec<(String, String, String)>>> {
+        if let Some((t, p)) = self.binance_pairs.lock().unwrap().as_ref() {
+            if t.elapsed() < Duration::from_secs(6 * 3600) {
+                return Ok(p.clone());
+            }
+        }
+        let v = self.get_json(&BINANCE_HOSTS, "/api/v3/exchangeInfo?permissions=SPOT&symbolStatus=TRADING").await?;
+        let pairs: Vec<(String, String, String)> = v["symbols"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| s["status"] == "TRADING")
+            .filter_map(|s| {
+                let q = s["quoteAsset"].as_str()?;
+                if !["USDT", "EUR", "USDC", "BTC"].contains(&q) {
+                    return None;
+                }
+                Some((s["symbol"].as_str()?.to_string(), s["baseAsset"].as_str()?.to_string(), q.to_string()))
+            })
+            .collect();
+        let p = Arc::new(pairs);
+        *self.binance_pairs.lock().unwrap() = Some((Instant::now(), p.clone()));
+        Ok(p)
+    }
+
+    // ------------------------------------------------------------------ logos
+    /// Renvoie l'image (PNG/SVG…) du logo d'un symbole, mise en cache sur disque.
+    pub async fn logo(&self, symbol: &str, cache_dir: &str) -> Option<(Vec<u8>, String)> {
+        let key: String = symbol.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let dir = std::path::Path::new(cache_dir).join("logos");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join(&key);
+        let miss = dir.join(format!("{key}.none"));
+        if let Ok(b) = std::fs::read(&file) {
+            return Some((b, sniff(&std::fs::read(&file).unwrap_or_default())));
+        }
+        if let Ok(m) = std::fs::metadata(&miss) {
+            // on réessaie une fois par semaine
+            if m.modified().ok().and_then(|t| t.elapsed().ok()).map(|e| e.as_secs() < 7 * 86400).unwrap_or(true) {
+                return None;
+            }
+        }
+        if self.mock {
+            return None;
+        }
+        let urls: Vec<String> = if let Some(pair) = symbol.strip_prefix("BINANCE:") {
+            let (base, _) = self.split_pair(&sanitize(pair)).await;
+            let b = base.to_lowercase();
+            vec![
+                format!("https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/{b}.png"),
+                format!("https://assets.coincap.io/assets/icons/{b}@2x.png"),
+            ]
+        } else if symbol.starts_with('^') || symbol.contains('=') {
+            vec![]
+        } else {
+            let base = symbol.split('-').next().unwrap_or(symbol);
+            let mut v = vec![format!("https://financialmodelingprep.com/image-stock/{}.png", urlenc(symbol))];
+            if symbol.ends_with("-USD") || symbol.ends_with("-EUR") {
+                v.insert(0, format!("https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/{}.png", base.to_lowercase()));
+            }
+            v
+        };
+        for u in urls {
+            if let Ok(r) = self.http.get(&u).send().await {
+                if r.status().is_success() {
+                    if let Ok(b) = r.bytes().await {
+                        if b.len() > 100 {
+                            let _ = std::fs::write(&file, &b);
+                            let mime = sniff(&b);
+                            return Some((b.to_vec(), mime));
+                        }
+                    }
+                }
+            }
+        }
+        let _ = std::fs::write(&miss, b"");
+        None
+    }
+
+    async fn split_pair(&self, pair: &str) -> (String, String) {
+        if !self.mock {
+            if let Ok(p) = self.binance_pairs().await {
+                if let Some((_, b, q)) = p.iter().find(|(s, _, _)| s == pair) {
+                    return (b.clone(), q.clone());
+                }
+            }
+        }
+        for q in ["USDT", "USDC", "FDUSD", "EUR", "BTC", "ETH"] {
+            if let Some(b) = pair.strip_suffix(q) {
+                if !b.is_empty() {
+                    return (b.into(), q.into());
+                }
+            }
+        }
+        (pair.into(), String::new())
+    }
+}
+
+// ---------------------------------------------------------------------- utilitaires
+fn sniff(b: &[u8]) -> String {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png".into()
+    } else if b.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg".into()
+    } else if b.starts_with(b"RIFF") {
+        "image/webp".into()
+    } else {
+        "image/svg+xml".into()
+    }
+}
+
+/// Regroupe des bougies mensuelles par trimestre civil.
+fn aggregate_quarters(c: &[Candle]) -> Vec<Candle> {
+    use chrono::{Datelike, TimeZone};
+    let mut out: Vec<Candle> = vec![];
+    let mut last_key = i64::MIN;
+    for k in c {
+        let d = chrono::Utc.timestamp_opt(k.time, 0).single().unwrap_or_default();
+        let key = d.year() as i64 * 4 + (d.month0() / 3) as i64;
+        match out.last_mut() {
+            Some(l) if key == last_key => {
+                l.high = l.high.max(k.high);
+                l.low = l.low.min(k.low);
+                l.close = k.close;
+                l.volume += k.volume;
+            }
+            _ => {
+                out.push(k.clone());
+                last_key = key;
+            }
+        }
+    }
+    out
+}
+
+fn sanitize(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()
+}
+
+pub fn urlenc(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn currency_of_quote(q: &str) -> String {
+    match q {
+        "EUR" => "EUR".into(),
+        "USDT" | "USDC" | "FDUSD" | "USD" => "USD".into(),
+        other => other.into(),
+    }
+}
+
+fn yahoo_name(meta: &Value, symbol: &str) -> String {
+    meta["longName"].as_str().or(meta["shortName"].as_str()).unwrap_or(symbol).to_string()
+}
+
+fn aggregate(c: &[Candle], step: i64) -> Vec<Candle> {
+    let mut out: Vec<Candle> = vec![];
+    for k in c {
+        let b = k.time - k.time.rem_euclid(step);
+        match out.last_mut() {
+            Some(l) if l.time == b => {
+                l.high = l.high.max(k.high);
+                l.low = l.low.min(k.low);
+                l.close = k.close;
+                l.volume += k.volume;
+            }
+            _ => out.push(Candle { time: b, ..k.clone() }),
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------- mode simulé (tests)
+fn seed_of(s: &str) -> u64 {
+    s.bytes().fold(1469598103934665603u64, |h, b| (h ^ b as u64).wrapping_mul(1099511628211))
+}
+
+fn mock_base(symbol: &str) -> f64 {
+    if symbol.contains("BTC") {
+        90000.0
+    } else if symbol.contains("ETH") {
+        3200.0
+    } else if symbol.contains("GSPC") {
+        6000.0
+    } else {
+        50.0 + (seed_of(symbol) % 400) as f64
+    }
+}
+
+fn mock_candles(symbol: &str, tf: &str) -> Candles {
+    let step = tf_seconds(tf);
+    let n = 600;
+    let now = chrono::Utc::now().timestamp();
+    let last = now - now.rem_euclid(step);
+    let mut rng = rand::rngs::StdRng::seed_from_u64(seed_of(symbol) ^ step as u64);
+    let vol = 0.004 * ((step as f64) / 60.0).sqrt().min(12.0);
+    // on part de la fin pour que le dernier prix colle à la cotation simulée
+    let mut price = mock_base(symbol);
+    let mut rev: Vec<Candle> = Vec::with_capacity(n);
+    for i in 0..n {
+        let close = price;
+        let open = close / (1.0 + rng.gen_range(-vol..vol) + 0.0002);
+        let high = open.max(close) * (1.0 + rng.gen_range(0.0..vol * 0.6));
+        let low = open.min(close) * (1.0 - rng.gen_range(0.0..vol * 0.6));
+        rev.push(Candle { time: last - i as i64 * step, open, high, low, close, volume: rng.gen_range(10.0..1000.0) });
+        price = open;
+    }
+    rev.reverse();
+    Candles {
+        symbol: symbol.into(),
+        name: mock_name(symbol),
+        currency: if symbol.ends_with("EUR") { "EUR".into() } else { "USD".into() },
+        tf: tf.into(),
+        candles: rev,
+    }
+}
+
+fn mock_quote(symbol: &str) -> Quote {
+    let t = chrono::Utc::now().timestamp() as f64;
+    let wiggle = (t / 40.0).sin() * 0.004;
+    Quote {
+        price: mock_base(symbol) * (1.0 + wiggle),
+        change_pct: (seed_of(symbol) % 700) as f64 / 100.0 - 3.5,
+        currency: if symbol.ends_with("EUR") { "EUR".into() } else { "USD".into() },
+        name: mock_name(symbol),
+    }
+}
+
+fn mock_name(symbol: &str) -> String {
+    match symbol {
+        "BINANCE:BTCEUR" => "BTC / EUR".into(),
+        "BINANCE:ETHEUR" => "ETH / EUR".into(),
+        "^GSPC" => "S&P 500".into(),
+        "NVDA" => "NVIDIA Corporation".into(),
+        "AAPL" => "Apple Inc.".into(),
+        s => s.trim_start_matches("BINANCE:").into(),
+    }
+}
+
+fn mock_search(q: &str) -> Vec<SearchItem> {
+    let all = [
+        ("BINANCE:BTCUSDT", "BTC / USDT", "Binance", "crypto"),
+        ("BINANCE:SOLEUR", "SOL / EUR", "Binance", "crypto"),
+        ("AAPL", "Apple Inc.", "NASDAQ", "action"),
+        ("NVDA", "NVIDIA Corporation", "NASDAQ", "action"),
+        ("MSFT", "Microsoft Corporation", "NASDAQ", "action"),
+        ("^GSPC", "S&P 500", "SNP", "indice"),
+        ("SPY", "SPDR S&P 500 ETF", "NYSEArca", "etf"),
+    ];
+    let ql = q.to_lowercase();
+    all.iter()
+        .filter(|(s, n, _, _)| s.to_lowercase().contains(&ql) || n.to_lowercase().contains(&ql))
+        .map(|(s, n, e, k)| SearchItem { symbol: s.to_string(), name: n.to_string(), exchange: e.to_string(), kind: k.to_string() })
+        .collect()
+}

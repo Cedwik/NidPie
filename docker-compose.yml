@@ -1,0 +1,30 @@
+# Installation sur le ZimaOS : image construite automatiquement par GitHub,
+# mise à jour automatique par Watchtower (vérification toutes les 10 minutes).
+name: vigie
+services:
+  vigie:
+    image: ghcr.io/cedwik/vigie:latest
+    container_name: vigie
+    restart: unless-stopped
+    ports:
+      - "8420:8420"
+    environment:
+      # Choisissez votre code d'accès (chiffres et/ou lettres)
+      VIGIE_CODE: "change-moi"
+      TZ: "Europe/Brussels"
+    volumes:
+      - /DATA/AppData/vigie/data:/data
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: vigie-watchtower
+    restart: unless-stopped
+    environment:
+      TZ: "Europe/Brussels"
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "600"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

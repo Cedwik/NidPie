@@ -1,0 +1,19 @@
+# Image construite par GitHub Actions (VigieBar.exe est compilé à part, sur Windows)
+FROM rust:1-bookworm AS server
+RUN apt-get update && apt-get install -y --no-install-recommends cmake clang && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY server/ ./
+RUN cargo build --release
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ARG VIGIE_VERSION=dev
+ENV VIGIE_VERSION=${VIGIE_VERSION} VIGIE_DATA=/data VIGIE_WEB=/app/web VIGIE_DOWNLOADS=/app/downloads VIGIE_PORT=8420
+COPY --from=server /src/target/release/vigie-server /app/vigie-server
+COPY web/ /app/web/
+COPY downloads/ /app/downloads/
+VOLUME /data
+EXPOSE 8420
+LABEL org.opencontainers.image.source="https://github.com/Cedwik/Vigie"
+CMD ["/app/vigie-server"]
