@@ -122,6 +122,8 @@ async fn main() {
         .fallback_service(ServeDir::new(&web_dir).fallback(ServeFile::new(index)))
         .layer(CompressionLayer::new())
         // en-têtes de sécurité (pas de CORS : seul le site lui-même appelle l'API depuis un navigateur)
+        // le navigateur doit toujours vérifier s'il existe une version plus récente des fichiers
+        .layer(SetResponseHeaderLayer::if_not_present(HeaderName::from_static("cache-control"), HeaderValue::from_static("no-cache")))
         .layer(SetResponseHeaderLayer::overriding(HeaderName::from_static("x-frame-options"), HeaderValue::from_static("DENY")))
         .layer(SetResponseHeaderLayer::overriding(HeaderName::from_static("x-content-type-options"), HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::overriding(HeaderName::from_static("referrer-policy"), HeaderValue::from_static("no-referrer")))

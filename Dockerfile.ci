@@ -14,6 +14,8 @@ ARG VIGIE_BUILD_DATE=
 ENV VIGIE_VERSION=${VIGIE_VERSION} VIGIE_BUILD_DATE=${VIGIE_BUILD_DATE} VIGIE_DATA=/data VIGIE_WEB=/app/web VIGIE_DOWNLOADS=/app/downloads VIGIE_PORT=8420
 COPY --from=server /src/target/release/vigie-server /app/vigie-server
 COPY web/ /app/web/
+# numéro de version dans les adresses des fichiers : le navigateur recharge le site à chaque mise à jour
+RUN sed -i "s/__V__/${VIGIE_VERSION}/g" /app/web/index.html
 COPY downloads/ /app/downloads/
 VOLUME /data
 EXPOSE 8420
