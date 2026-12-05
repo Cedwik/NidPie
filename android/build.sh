@@ -15,7 +15,7 @@ rm -rf build && mkdir -p build/gen build/obj build/dex
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --java build/gen \
   --min-sdk-version 26 --target-sdk-version 34 --version-code "$VC" --version-name "$VN" \
   -o build/unsigned.apk build/res.zip
-javac -source 8 -target 8 -encoding UTF-8 -Xlint:-options -bootclasspath "$JAR" -classpath "$JAR" \
+javac --release 8 -encoding UTF-8 -Xlint:-options -classpath "$JAR" \
   -d build/obj $(find src build/gen -name '*.java')
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output build/dex $(find build/obj -name '*.class')
 (cd build/dex && zip -q ../unsigned.apk classes.dex)
