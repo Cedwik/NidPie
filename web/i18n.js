@@ -56,6 +56,8 @@ const EN = {
   'Agenda des actions suivies': 'Calendar of followed stocks', 'Résultats': 'Earnings', 'Détachement du dividende': 'Ex-dividend date', 'Versement du dividende': 'Dividend payment',
   "aujourd'hui": 'today', 'demain': 'tomorrow', 'Dividendes annuels': 'Annual dividends', '/ an': '/ year', 'rendement': 'yield',
   'Aucun évènement à venir pour les actions de votre liste.': 'No upcoming events for the stocks in your list.', "Les cryptos et les indices n'ont ni résultats ni dividendes.": 'Crypto and indices have no earnings or dividends.',
+  'Accueil': 'Home', "Vue d'ensemble": 'Overview', 'Favoris': 'Favorites', '30 jours': '30 days', "Aujourd'hui": 'Today', 'Plus fortes hausses': 'Top gainers', 'Plus fortes baisses': 'Top losers',
+  'Aucune hausse pour le moment.': 'No gainers right now.', 'Aucune baisse pour le moment.': 'No losers right now.', 'Ouvrir': 'Open', 'Alarmes actives': 'Active alerts', 'Agenda': 'Calendar',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
   'Enregistré ✓': 'Saved ✓', '⚠ non enregistré': '⚠ not saved',

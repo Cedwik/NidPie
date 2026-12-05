@@ -31,7 +31,7 @@
 
 <div id="app" hidden>
   <header id="top">
-    <div class="brand"><img src="icons/icon-192.png" alt=""><span>Vigie</span></div>
+    <button class="brand" id="homeBtn" title="Accueil"><img src="icons/mark.png" alt=""><span>Vigie</span></button>
     <button id="symBtn" class="sym" title="Rechercher un symbole">
       <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 104.47 10l4.27 4.27 1.41-1.41-4.27-4.27A6 6 0 0010 4zm0 2a4 4 0 110 8 4 4 0 010-8z"/></svg>
       <span id="symLogo"></span><span id="symName">…</span>
@@ -49,6 +49,7 @@
 
   <div id="favbar" hidden></div>
   <div id="main">
+    <div id="home" hidden></div>
     <nav id="tools">
       <button data-tool="cursor" class="active" title="Sélection (Échap)"><svg viewBox="0 0 24 24"><path d="M6 3l12 9-5.2.9 3 6.3-2.3 1-3-6.2L6 17.5z"/></svg></button>
       <button data-tool="trend" title="Ligne de tendance"><svg viewBox="0 0 24 24"><path d="M4 19L20 5" stroke-width="2" stroke="currentColor"/><circle cx="4.5" cy="18.5" r="2.2"/><circle cx="19.5" cy="5.5" r="2.2"/></svg></button>

@@ -153,6 +153,7 @@ function initChart() {
 }
 
 async function loadSymbol(symbol, tf = S.tf) {
+  if (!$('#home').hidden) showHome(false);
   S.symbol = symbol; S.tf = tf; S.selected = null; setTool('cursor');
   store.set('symbol', symbol); store.set('tf', tf);
   renderTfs(); updateDelBtn();
@@ -974,6 +975,7 @@ function showTab(t) {
   if (t === 'port') { renderPortfolio(); loadPortHistory(); loadAgenda(); }
 }
 function setView(v) {
+  if (!$('#home').hidden) showHome(false);
   if (v === 'settings') { openSettings(); return; }
   document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes');
   if (v !== 'chart') { document.body.classList.add('view-' + v); showTab(v); }
@@ -1325,8 +1327,7 @@ async function loadAgenda(force) {
   try { agenda = { at: Date.now(), key, data: await api('/calendar?symbols=' + encodeURIComponent(key)) }; } catch { agenda.data = []; }
   renderAgenda();
 }
-function renderAgenda() {
-  const ul = $('#agendaList');
+function agendaEvents() {
   const today = Date.now() / 1000 - 86400;
   const ev = [];
   for (const c of agenda.data) {
@@ -1337,6 +1338,11 @@ function renderAgenda() {
     if (c.dividend_date && c.dividend_date >= today) ev.push({ t: c.dividend_date, sym: c.symbol, kind: 'pay', txt: t('Versement du dividende') });
   }
   ev.sort((a, b) => a.t - b.t);
+  return ev;
+}
+function renderAgenda() {
+  const ul = $('#agendaList');
+  const ev = agendaEvents();
   const rel = (ts) => { const d = Math.round((ts - Date.now() / 1000) / 86400); return d <= 0 ? t("aujourd'hui") : d === 1 ? t('demain') : t('dans {0} j', d); };
   const icon = { earn: '📊', div: '💶', pay: '💰' };
   let html = ev.slice(0, 20).map((e) => `<li class="ag-item ${e.kind}" data-sym="${esc(e.sym)}">
@@ -1494,12 +1500,76 @@ $('#cmpBtn').addEventListener('click', () => {
   $('#searchInput').placeholder = 'Comparer avec : bitcoin, NVDA, or, S&P 500…';
 });
 
+// ============================================================ accueil (vue d'ensemble)
+const sparks = {};   // symbole -> { at, vals }
+function showHome(on = true) {
+  $('#home').hidden = !on;
+  if (on) { closeMenu(); document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes'); renderHome(); loadHomeData(); }
+  else scheduleDraw();
+}
+function sparkSvg(vals) {
+  if (!vals || vals.length < 2) return '<svg class="spark"></svg>';
+  const mn = Math.min(...vals), mx = Math.max(...vals), w = 120, h = 36;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - 2 - (v - mn) / ((mx - mn) || 1) * (h - 4)).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--${vals[vals.length - 1] >= vals[0] ? 'up' : 'down'})" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function homeFavs() { const f = S.watch.filter((w) => w.fav); return (f.length ? f : S.watch).slice(0, 8); }
+function renderHome() {
+  if ($('#home').hidden) return;
+  const pc = (q) => (q ? `<span class="${q.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(q.change_pct)}</span>` : '');
+  const cards = homeFavs().map((w) => {
+    const q = S.quotes[w.symbol];
+    return `<button class="h-card" data-sym="${esc(w.symbol)}">
+      <div class="w-sym">${logoHtml(w.symbol, 'sm')} ${esc(shortSym(w.symbol))}</div><span></span>
+      <div class="hp">${q ? fmtShort(q.price) + ' ' + esc(curSym(q.currency)) : '…'}</div><div class="hc">${pc(q)}</div>
+      ${sparkSvg(sparks[w.symbol]?.vals)}
+      <div class="w-name">${esc(w.name)} · ${esc(t('30 jours'))}</div></button>`;
+  }).join('');
+  const row = (w) => `<button class="h-row" data-sym="${esc(w.symbol)}"><div class="w-sym">${logoHtml(w.symbol, 'sm')} ${esc(shortSym(w.symbol))}</div><div>${S.quotes[w.symbol] ? fmtShort(S.quotes[w.symbol].price) : ''} &nbsp;<b>${pc(S.quotes[w.symbol])}</b></div></button>`;
+  const quoted = S.watch.filter((w) => S.quotes[w.symbol]).sort((a, b) => S.quotes[b.symbol].change_pct - S.quotes[a.symbol].change_pct);
+  const ups = quoted.filter((w) => S.quotes[w.symbol].change_pct > 0).slice(0, 4);
+  const downs = quoted.filter((w) => S.quotes[w.symbol].change_pct < 0).reverse().slice(0, 4);
+  let total = 0, n = 0;
+  for (const p of S.positions) { const q = S.quotes[p.symbol]; const v = q ? toEur(p.qty * q.price, q.currency) : null; if (v != null) { total += v; n++; } }
+  const act = S.alarms.filter((a) => a.active);
+  const ev = agendaEvents().slice(0, 5);
+  const none = (txt) => `<div class="h-empty">${esc(t(txt))}</div>`;
+  $('#home').innerHTML = `<div class="h-wrap">
+    <div class="h-head"><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>
+    <div class="h-sec">${esc(t(S.watch.some((w) => w.fav) ? 'Favoris' : 'Liste de suivi'))}</div>
+    <div class="h-cards">${cards || none('Votre liste est vide.')}</div>
+    <div class="h-sec">${esc(t("Aujourd'hui"))}</div>
+    <div class="h-grid">
+      <div class="h-box"><h3>${esc(t('Plus fortes hausses'))}</h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>
+      <div class="h-box"><h3>${esc(t('Plus fortes baisses'))}</h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>
+      <div class="h-box"><h3>${esc(t('Portefeuille'))}<button data-go="port">${esc(t('Ouvrir'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>` : none('Aucune position.')}</div>
+      <div class="h-box"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-go="alarms">${esc(t('Ouvrir'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>
+      <div class="h-box"><h3>${esc(t('Agenda'))}<button data-go="port">${esc(t('Ouvrir'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>
+    </div></div>`;
+}
+async function loadHomeData() {
+  refreshQuotes().then(renderHome);
+  loadAgenda().then(renderHome).catch(() => {});
+  await Promise.all(homeFavs().map(async (w) => {
+    if (sparks[w.symbol] && Date.now() - sparks[w.symbol].at < 600e3) return;
+    try { const c = await api(`/candles?symbol=${encodeURIComponent(w.symbol)}&tf=1d`); sparks[w.symbol] = { at: Date.now(), vals: c.candles.slice(-30).map((k) => k.close) }; } catch {}
+  }));
+  renderHome();
+}
+$('#homeBtn').addEventListener('click', () => showHome($('#home').hidden));
+$('#home').addEventListener('click', (e) => {
+  const go = e.target.closest('[data-go]'), sym = e.target.closest('[data-sym]');
+  if (go) { showHome(false); if (mobile()) setView(go.dataset.go); else showTab(go.dataset.go); }
+  else if (sym) { loadSymbol(sym.dataset.sym); if (mobile()) setView('chart'); }
+});
+
 // ============================================================ appli Android
 // ouvre un symbole (appui sur une ligne du widget)
 window.vigieOpen = (sym) => { closeMenu(); $$('dialog[open]').forEach((d) => d.close()); setView('chart'); if (sym && sym !== S.symbol) loadSymbol(sym); };
 // bouton retour du téléphone : ferme d'abord ce qui est ouvert ; renvoie true si quelque chose a été fermé
 window.vigieBack = () => {
   if (document.querySelector('.ctx')) { closeMenu(); return true; }
+  if (!document.querySelector('dialog[open]') && !$('#home').hidden) { showHome(false); return true; }
   const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
   if (/view-(watch|alarms|port|notes)/.test(document.body.className)) { setView('chart'); return true; }
   if (S.tool !== 'cursor' || S.selected) { setTool('cursor'); S.selected = null; updateDelBtn(); scheduleDraw(); return true; }

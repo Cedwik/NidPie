@@ -1,6 +1,6 @@
 // Vigie — service worker : met en cache l'interface pour un lancement instantané.
-const CACHE = 'vigie-v3';
-const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'i18n.js', 'theme-boot.js', 'vendor/lightweight-charts.standalone.production.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'vigie-v4';
+const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'i18n.js', 'theme-boot.js', 'vendor/lightweight-charts.standalone.production.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/mark.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
