@@ -67,6 +67,9 @@ pub struct Position {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Telegram {
+    /// langue des messages et des applis ("fr" ou "en")
+    #[serde(default)]
+    pub lang: String,
     #[serde(default)]
     pub token: String,
     #[serde(default)]

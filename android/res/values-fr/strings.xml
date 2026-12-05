@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vigie</string>
+    <string name="widget_label">Vigie, favoris</string>
+    <string name="setup_title">Connexion au serveur</string>
+    <string name="setup_intro">Indiquez l\'adresse de votre serveur Vigie et votre code d\'accès. Ils sont gardés uniquement sur ce téléphone.</string>
+    <string name="label_local">Adresse à la maison</string>
+    <string name="hint_local">http://192.168.1.50:8420</string>
+    <string name="label_remote">Adresse depuis l\'extérieur (facultatif)</string>
+    <string name="hint_remote">https://zima.votre-reseau.ts.net</string>
+    <string name="help_remote">Par exemple votre adresse Tailscale. L\'appli essaie d\'abord la maison, puis celle-ci.</string>
+    <string name="label_code">Code d\'accès</string>
+    <string name="save">Tester et enregistrer</string>
+    <string name="testing">Test de la connexion…</string>
+    <string name="err_local">Indiquez au moins l\'adresse à la maison.</string>
+    <string name="err_code">Indiquez votre code d\'accès.</string>
+    <string name="err_unreachable">Aucune adresse ne répond. Vérifiez l\'adresse et que le Zima est allumé.</string>
+    <string name="err_badcode">Le serveur répond, mais le code d\'accès est refusé.</string>
+    <string name="loading">Connexion à Vigie…</string>
+    <string name="offline_title">Serveur injoignable</string>
+    <string name="offline_text">Ni l\'adresse de la maison ni celle de l\'extérieur ne répondent.</string>
+    <string name="retry">Réessayer</string>
+    <string name="edit_connection">Modifier la connexion</string>
+    <string name="widget_empty">Ajoutez des favoris ★ sur le site</string>
+    <string name="widget_setup">Touchez pour configurer Vigie</string>
+    <string name="widget_offline">Serveur injoignable</string>
+    <string name="refresh">Actualiser</string>
+    <string name="shortcut_setup">Connexion</string>
+    <string name="updated_at">à %1$s</string>
+</resources>

@@ -1,0 +1,14 @@
+# Vigie Android : choix d'interface
+
+LECTURE : utilitaire de consultation de cours pour un particulier, ambiance sombre et sobre de terminal financier, posture « marque unifiée » qui reprend le site Vigie.
+
+Réglages : EXPRESSION 3 · MOUVEMENT 2 · DENSITÉ 6.
+
+- L'appli affiche le site Vigie (WebView). Seuls l'écran de connexion, l'attente, l'écran « serveur injoignable » et le widget sont natifs.
+- Couleurs : palette sombre du site, dans `res/values/colors.xml` uniquement. Un seul accent ambre `#F0B429`, hausse `#22C38E`, baisse `#F0505F`.
+  Le thème clair et le thème personnalisé du site s'appliquent dans la WebView. Le widget et les écrans natifs restent sombres, comme l'identité de Vigie.
+- Rayons : 8 (champs) / 12 (boutons) / 16 (widget). Marges : 16 dp. Zones tactiles d'au moins 48 dp.
+- Icônes : Material (actualiser). Aucun émoji en guise d'icône dans les écrans natifs.
+- Widget : 6 lignes au plus (favoris ★ du site, sinon les 4 premiers symboles). Mise à jour toutes les 15 minutes (minimum Android), au toucher de l'icône d'actualisation, et en quittant l'appli.
+- Langues : anglais par défaut (`values`), français (`values-fr`).
+- Signature : clé `vigie.keystore`, dans le dépôt pour que chaque version s'installe par-dessus la précédente.

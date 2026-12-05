@@ -92,6 +92,18 @@ Vous voyez alors la valeur de chaque position, la valeur totale en euros (les do
 
 Les alertes arrivent sur Telegram, sur le site et dans VigieBar.
 
+## Appli Android et widget
+
+Téléchargez **Vigie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Releases](https://github.com/Cedwik/Vigie/releases/latest).
+- Au premier lancement, indiquez l'adresse de la maison, éventuellement celle de l'extérieur (Tailscale), et votre code. L'appli choisit seule l'adresse qui répond.
+- **Widget** : appui long sur l'écran d'accueil → Widgets → Vigie. Il affiche vos favoris ★ avec leur prix et leur variation, et se met à jour toutes les 15 minutes ou d'un appui sur ↻. Un appui sur une ligne ouvre le symbole.
+- Appui long sur l'icône de l'appli → **Connexion** pour changer d'adresse.
+
+## Thèmes et langues
+
+- ⚙ Réglages → **Apparence** : Sombre, Clair ou Personnalisé (choix de 6 couleurs). Le thème est enregistré sur chaque appareil.
+- ⚙ Réglages → **Langue** : français ou anglais. VigieBar et les messages Telegram suivent la langue choisie sur le site. L'appli Android suit la langue du téléphone.
+
 ## Raccourcis du site (ordinateur)
 
 - `/` ou `Ctrl+K` : rechercher un symbole

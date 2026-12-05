@@ -106,7 +106,7 @@ public class WidgetProvider extends AppWidgetProvider {
             m.partiallyUpdateAppWidget(ids, v);
             return;
         }
-        v.setTextViewText(R.id.updated, "à " + now);
+        v.setTextViewText(R.id.updated, c.getString(R.string.updated_at, now));
         if (favs.isEmpty()) {
             message(v, c.getString(R.string.widget_empty));
             v.setOnClickPendingIntent(R.id.message, PendingIntent.getActivity(c, 100, new Intent(c, MainActivity.class), flags));

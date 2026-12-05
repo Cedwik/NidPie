@@ -1,0 +1,157 @@
+/* Vigie : traduction de l'interface (français -> anglais).
+ * Le site est écrit en français ; en anglais, les textes affichés sont remplacés à la volée
+ * (texte exact, puis modèles avec chiffres). t() sert pour les textes construits dans le code. */
+const LANG = (() => { try { const v = localStorage.getItem('vigie_lang'); if (v) return JSON.parse(v); } catch (e) {} return (navigator.language || 'fr').slice(0, 2) === 'fr' ? 'fr' : 'en'; })();
+const LOC = LANG === 'fr' ? 'fr-FR' : 'en-US';
+
+const EN = {
+  // connexion
+  "Entrez votre code d'accès": 'Enter your access code', 'Code': 'Code', 'Entrer': 'Sign in', 'Code incorrect.': 'Wrong code.',
+  // barre du haut
+  'Rechercher un symbole': 'Search a symbol', 'Comparer': 'Compare', 'Comparer avec un autre symbole (évolution en %)': 'Compare with another symbol (% change)',
+  'Indicateurs': 'Indicators', 'Disposition des graphiques': 'Chart layout', 'Notes sur ce symbole': 'Notes on this symbol',
+  'Alarme': 'Alert', 'Nouvelle alarme': 'New alert', 'Réglages': 'Settings',
+  // outils
+  'Sélection (Échap)': 'Select (Esc)', 'Ligne de tendance': 'Trend line', 'Demi-droite': 'Ray', 'Ligne horizontale (support / résistance)': 'Horizontal line (support / resistance)',
+  'Rectangle (zone)': 'Rectangle (zone)', 'Retracement de Fibonacci': 'Fibonacci retracement', 'Alarme : cliquez un prix sur le graphique': 'Alert: click a price on the chart',
+  'Couleur': 'Color', 'Supprimer le dessin sélectionné (Suppr)': 'Delete selected drawing (Del)', 'Effacer tous les dessins de ce graphique': 'Clear all drawings on this chart',
+  'Cliquez le second point': 'Click the second point', 'Cliquez le premier point de la ligne': 'Click the first point of the line', 'Cliquez le point de départ': 'Click the starting point',
+  'Cliquez le niveau de prix': 'Click the price level', 'Cliquez un premier coin': 'Click a first corner', 'Cliquez le point haut ou bas de départ': 'Click the starting high or low',
+  "Cliquez le prix de l'alarme sur le graphique": 'Click the alert price on the chart', 'Chargement…': 'Loading…', "Chargement de l'historique…": 'Loading history…',
+  // panneau latéral
+  'Liste de suivi': 'Watchlist', 'Alarmes': 'Alerts', 'Portefeuille': 'Portfolio', 'Notes': 'Notes', 'Liste': 'List', 'Graphique': 'Chart', 'Portef.': 'Portfolio',
+  '＋ Symbole': '＋ Symbol', '＋ Groupe': '＋ Group', 'Ajouter un symbole': 'Add a symbol', 'Nouveau groupe': 'New group', 'Trier la liste': 'Sort the list',
+  'Prix': 'Price', 'Var.': 'Chg.', 'Symbole': 'Symbol', 'Glisser pour déplacer': 'Drag to move', 'Options': 'Options', 'Options du groupe': 'Group options',
+  'Ajouter aux favoris': 'Add to favorites', 'Retirer des favoris': 'Remove from favorites', 'Glissez des symboles ici': 'Drag symbols here',
+  'Votre liste est vide.': 'Your list is empty.', 'Appuyez sur ＋ pour ajouter une crypto, une action ou un indice.': 'Tap ＋ to add a crypto, a stock or an index.',
+  // menus
+  '☆ Ajouter aux favoris': '☆ Add to favorites', '★ Retirer des favoris': '★ Remove from favorites', 'Drapeau': 'Flag', 'Aucun': 'None', 'Groupe': 'Group', 'Sans groupe': 'No group',
+  '＋ Nouveau groupe…': '＋ New group…', '🔔 Créer une alarme': '🔔 Create an alert', '✕ Retirer de la liste': '✕ Remove from list',
+  '✎ Renommer': '✎ Rename', '↑ Monter le groupe': '↑ Move group up', '↓ Descendre le groupe': '↓ Move group down', 'Supprimer le groupe': 'Delete group',
+  'Nom du nouveau groupe :': 'Name of the new group:', 'Nouveau nom :': 'New name:',
+  '⇅ Trier la liste': '⇅ Sort the list', 'Ordre manuel': 'Manual order', "Variation ↓ (meilleures d'abord)": 'Change ↓ (best first)', "Variation ↑ (pires d'abord)": 'Change ↑ (worst first)',
+  'Nom (A → Z)': 'Name (A → Z)', 'Prix ↓': 'Price ↓', "Le tri s'applique dans chaque groupe. Pour réorganiser à la main, choisissez « Ordre manuel ».": 'Sorting applies within each group. To reorder by hand, choose "Manual order".',
+  '⊞ Disposition': '⊞ Layout', '▣ Un graphique': '▣ One chart', '◫ Deux côte à côte': '◫ Two side by side', '⊟ Trois (1 grand + 2)': '⊟ Three (1 large + 2)', '⊞ Quatre': '⊞ Four',
+  "Cliquez le nom d'un petit graphique pour changer de symbole, ⤢ pour l'agrandir.": 'Click the name of a small chart to change symbol, ⤢ to enlarge it.',
+  'Changer de symbole': 'Change symbol', 'Afficher dans le grand graphique': 'Show in the main chart',
+  // alarmes
+  'Actives': 'Active', 'Déclenchées': 'Triggered', '＋ Nouvelle alarme': '＋ New alert', 'Aucune alarme.': 'No alerts.', 'Réactiver': 'Re-arm', 'Supprimer': 'Delete',
+  "Utilisez 🔔 en haut, ou l'outil 🔔 puis cliquez un prix sur le graphique.": 'Use 🔔 at the top, or the 🔔 tool then click a price on the chart.',
+  '▲ monte au-dessus de': '▲ rises above', '▼ descend sous': '▼ falls below', '▲ hausse ≥': '▲ rise ≥', '▼ baisse ≥': '▼ drop ≥', '⇅ variation ≥ ±': '⇅ move ≥ ±',
+  'Prix cible': 'Target price', 'Variation %': 'Change %', 'Variation (sur 24 h pour les cryptos, sur la journée pour les actions)': 'Change (over 24 h for crypto, over the day for stocks)',
+  "dans un sens ou l'autre": 'either way', 'à la hausse': 'up', 'à la baisse': 'down', 'Note (facultatif)': 'Note (optional)', 'ex : cassure de la résistance': 'e.g. resistance breakout',
+  "Le sens (hausse ou baisse) est déduit du prix actuel. L'alarme sonne une fois puis se désactive.": 'The direction (up or down) is deduced from the current price. The alert fires once, then turns off.',
+  "Exemple : 5 % → vous êtes prévenu si le symbole gagne ou perd 5 % ou plus. L'alarme sonne une fois puis se désactive.": 'Example: 5% → you are notified if the symbol gains or loses 5% or more. The alert fires once, then turns off.',
+  'Annuler': 'Cancel', "Créer l'alarme": 'Create alert', 'Prix invalide': 'Invalid price', 'Pourcentage invalide': 'Invalid percentage', 'Alarme Vigie': 'Vigie alert',
+  // portefeuille
+  'Valeur totale': 'Total value', '＋ Ajouter une position': '＋ Add a position', 'Aucune position.': 'No positions.',
+  'Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.': 'Add what you hold (BTC, stocks, USDC…) to track its value and your gains live.',
+  'Nouvelle position': 'New position', 'Modifier la position': 'Edit position', 'Quantité détenue': 'Quantity held', 'ex : 0,25': 'e.g. 0.25',
+  "Prix moyen d'achat (facultatif, pour calculer le gain)": 'Average buy price (optional, to compute the gain)', 'ex : 62 000': 'e.g. 62,000', 'ex : sur le Ledger': 'e.g. on the Ledger',
+  'Enregistrer': 'Save', 'Quantité invalide': 'Invalid quantity', 'Supprimer cette position ?': 'Delete this position?', "sur les positions avec prix d'achat": 'on positions with a buy price',
+  '(+ positions sans cours)': '(+ positions without a price)', '(en attente)': '(pending)',
+  // notes
+  "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
+  'Enregistré ✓': 'Saved ✓', '⚠ non enregistré': '⚠ not saved',
+  // indicateurs
+  'Superposés au graphique': 'Overlaid on the chart', 'Moyenne mobile': 'Moving average', 'Bandes de Bollinger': 'Bollinger Bands', 'Volume': 'Volume',
+  'Dans un panneau séparé': 'In a separate pane', 'Réinitialiser': 'Reset',
+  // comparaison
+  'Comparaison en % :': 'Comparison in %:', 'Retirer': 'Remove', 'Comparer avec : bitcoin, NVDA, or, S&P 500…': 'Compare with: bitcoin, NVDA, gold, S&P 500…',
+  "C'est déjà le symbole affiché": 'That is already the displayed symbol', '3 comparaisons maximum': '3 comparisons maximum',
+  '3 comparaisons maximum : retirez-en une dans la légende du graphique': '3 comparisons maximum: remove one in the chart legend',
+  // recherche
+  'Rechercher : bitcoin, NVDA, apple, S&P 500…': 'Search: bitcoin, NVDA, apple, S&P 500…', 'Recherche…': 'Searching…', 'Aucun résultat': 'No results',
+  'Cryptos via Binance · actions, indices et ETF via Yahoo Finance': 'Crypto via Binance · stocks, indices and ETFs via Yahoo Finance', '· dans la liste': '· in the list',
+  'Crypto': 'Crypto', 'Action': 'Stock', 'ETF': 'ETF', 'Indice': 'Index', 'Devise': 'Currency', 'Future': 'Future', 'Fonds': 'Fund',
+  // réglages
+  'Apparence': 'Appearance', 'Sombre': 'Dark', 'Clair': 'Light', 'Personnalisé': 'Custom', 'Repartir du sombre': 'Start from dark', 'Repartir du clair': 'Start from light',
+  'Le thème est enregistré sur cet appareil.': 'The theme is saved on this device.', 'Fond': 'Background', 'Panneaux': 'Panels', 'Texte': 'Text', 'Accent': 'Accent', 'Hausse': 'Up', 'Baisse': 'Down',
+  'Langue': 'Language', 'Alertes Telegram': 'Telegram alerts', 'Dans Telegram, ouvrez': 'In Telegram, open', ', envoyez': ', send', 'et suivez les étapes. Il vous donne un': 'and follow the steps. It gives you a',
+  'jeton': 'token', 'Collez le jeton ici puis enregistrez :': 'Paste the token here, then save:', 'Ouvrez votre nouveau bot dans Telegram et envoyez-lui': 'Open your new bot in Telegram and send it',
+  ', puis :': ', then:', 'Détecter ma conversation': 'Detect my chat', 'Envoyer un test': 'Send a test', "Telegram n'est pas encore configuré.": 'Telegram is not set up yet.',
+  "Collez d'abord le jeton": 'Paste the token first', 'Jeton enregistré': 'Token saved', 'Message de test envoyé 📨': 'Test message sent 📨',
+  'Application Windows': 'Windows app', "Le bandeau de prix et l'icône près de l'horloge, reliés à ce serveur.": 'The price bar and the tray icon, linked to this server.',
+  '⬇ Télécharger VigieBar.exe': '⬇ Download VigieBar.exe', 'Toutes les versions': 'All versions', 'Au premier lancement, indiquez :': 'On first launch, enter:',
+  'Adresse du serveur :': 'Server address:', "Code d'accès : celui que vous utilisez ici.": 'Access code: the one you use here.',
+  'Application Android': 'Android app', "L'appli Vigie avec son": 'The Vigie app with its', 'widget': 'widget',
+  "de favoris pour l'écran d'accueil, déjà connectée, qui choisit seule entre l'adresse de la maison et celle de l'extérieur.": 'of favorites for the home screen, already signed in, which picks the home or away address on its own.',
+  '⬇ Télécharger Vigie.apk': '⬇ Download Vigie.apk', "Sur iPhone : ouvrez ce site dans Safari, puis « Ajouter à l'écran d'accueil ».": 'On iPhone: open this site in Safari, then "Add to Home Screen".',
+  'Version': 'Version', 'Installée': 'Installed', 'Dernière publiée': 'Latest published', 'Mises à jour automatiques depuis': 'Automatic updates from', 'voir les changements': 'see the changes',
+  'recherche…': 'checking…', 'indisponible': 'unavailable', 'version de développement': 'development version', '✅ Vous avez la dernière version': '✅ You have the latest version',
+  "⏳ Une nouvelle version est disponible : elle s'installera automatiquement d'ici quelques minutes (Watchtower). Rechargez ensuite la page.": '⏳ A new version is available: it will install automatically within a few minutes (Watchtower). Then reload the page.',
+  'Session': 'Session', 'Se déconnecter de cet appareil': 'Sign out on this device', 'Serveur injoignable': 'Server unreachable',
+};
+
+// textes avec des valeurs : [modèle, remplacement]
+const EN_PATTERNS = [
+  [/^Actives \((\d+)\)$/, 'Active ($1)'],
+  [/^Créée le (.+)$/, 'Created on $1'],
+  [/^Déclenchée le (.+) à (.+)$/, 'Triggered on $1 at $2'],
+  [/^Prix actuel : (.+)$/, 'Current price: $1'],
+  [/^actuel : (.+)$/, 'current: $1'],
+  [/^(.+) × (.+)$/, '$1 × $2'],
+  [/^([\d.,]+) % du total$/, '$1% of total'],
+  [/^Dollars convertis en euros au cours EUR\/USD (.+)\.$/, 'Dollars converted to euros at EUR/USD $1.'],
+  [/^Dollars convertis en euros au cours \(en attente\)\.$/, 'Dollars converted to euros at the EUR/USD rate (pending).'],
+  [/^n° (.+)$/, 'no. $1'],
+  [/^publiée le (.+)$/, 'published on $1'],
+  [/^Effacer les (\d+) dessin\(s\) de (.+) \?$/, 'Clear the $1 drawing(s) of $2?'],
+  [/^Supprimer le groupe « (.+) » \? Ses symboles restent dans la liste, sans groupe\.$/, 'Delete the group "$1"? Its symbols stay in the list, without a group.'],
+  [/^★ (.+) ajouté aux favoris$/, '★ $1 added to favorites'],
+  [/^(.+) retiré des favoris$/, '$1 removed from favorites'],
+  [/^(.+) retiré de la liste$/, '$1 removed from the list'],
+  [/^🔔 Alarme créée : (.+?) — (.+)$/, '🔔 Alert created: $1 · $2'],
+  [/^(.+) a dépassé (.+) \(prix : (.+)\)$/, '$1 went above $2 (price: $3)'],
+  [/^(.+) est passé sous (.+) \(prix : (.+)\)$/, '$1 fell below $2 (price: $3)'],
+  [/^(.+) a bougé de plus de (.+) % \(prix : (.+)\)$/, '$1 moved more than $2% (price: $3)'],
+  [/^Conversation trouvée(.*) ✅$/, 'Chat found$1 ✅'],
+  [/^✅ Telegram configuré \(bot (.+), conversation (.+)\)$/, '✅ Telegram set up (bot $1, chat $2)'],
+  [/^Jeton enregistré \((.+)\)\. Il reste à détecter la conversation\.$/, 'Token saved ($1). You still need to detect the chat.'],
+  [/^Màj (.+)$/, 'Updated $1'],
+];
+
+function tr(fr) {
+  if (LANG === 'fr' || !fr) return fr;
+  if (Object.prototype.hasOwnProperty.call(EN, fr)) return EN[fr];
+  for (const [re, rep] of EN_PATTERNS) if (re.test(fr)) return fr.replace(re, rep);
+  return fr;
+}
+// t('Texte {0}', valeur) pour les textes construits dans le code
+function t(fr, ...args) { return tr(fr).replace(/\{(\d)\}/g, (m, i) => args[i] ?? ''); }
+
+// traduction d'un morceau de page (texte + attributs)
+function translateTree(root) {
+  if (LANG === 'fr') return;
+  const walk = (node) => {
+    if (node.nodeType === 3) {
+      const raw = node.nodeValue, txt = raw.trim();
+      if (txt && /[A-Za-zÀ-ÿ]/.test(txt)) { const tt = tr(txt); if (tt !== txt) node.nodeValue = raw.replace(txt, tt); }
+      return;
+    }
+    if (node.nodeType !== 1 || node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
+    for (const a of ['placeholder', 'title', 'aria-label']) {
+      const v = node.getAttribute && node.getAttribute(a);
+      if (v) { const tt = tr(v.trim()); if (tt !== v.trim()) node.setAttribute(a, tt); }
+    }
+    if (node.tagName === 'TEXTAREA' && node.placeholder) node.placeholder = tr(node.placeholder);
+    node.childNodes.forEach(walk);
+  };
+  walk(root);
+}
+if (LANG !== 'fr') {
+  document.documentElement.lang = LANG;
+  document.title = 'Vigie';
+  translateTree(document.body);
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (m.type === 'characterData') { const n = m.target, txt = n.nodeValue.trim(), tt = tr(txt); if (tt !== txt) n.nodeValue = n.nodeValue.replace(txt, tt); }
+      else if (m.type === 'attributes') { const v = m.target.getAttribute(m.attributeName); if (v) { const tt = tr(v.trim()); if (tt !== v.trim()) m.target.setAttribute(m.attributeName, tt); } }
+      else m.addedNodes.forEach(translateTree);
+    }
+  }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title'] });
+  // boîtes de dialogue natives du navigateur
+  const _c = window.confirm, _p = window.prompt;
+  window.confirm = (m) => _c(tr(m));
+  window.prompt = (m, d) => _p(tr(m), d);
+}

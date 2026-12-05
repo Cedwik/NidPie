@@ -138,9 +138,9 @@ fn api(ag: &ureq::Agent, c: &Config, method: &str, path: &str, body: Option<Valu
     };
     match res {
         Ok(mut r) => r.body_mut().read_json::<Value>().map_err(|e| e.to_string()),
-        Err(ureq::Error::StatusCode(401)) => Err("Code d'accès refusé".into()),
-        Err(ureq::Error::StatusCode(s)) => Err(format!("Erreur serveur {s}")),
-        Err(e) => Err(format!("Serveur injoignable ({e})")),
+        Err(ureq::Error::StatusCode(401)) => Err(tr("Code d'accès refusé").into()),
+        Err(ureq::Error::StatusCode(s)) => Err(tr("Erreur serveur {}").replace("{}", &s.to_string())),
+        Err(e) => Err(tr("Serveur injoignable ({})").replace("{}", &e.to_string())),
     }
 }
 
@@ -160,9 +160,13 @@ fn worker(cfg: Arc<Mutex<Config>>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, w
     loop {
         let c = cfg.lock().unwrap().clone();
         if c.server_url.trim().is_empty() {
-            sh.lock().unwrap().status = "Serveur non configuré".into();
+            sh.lock().unwrap().status = tr("Serveur non configuré").into();
         } else {
             let res = (|| -> Result<(), String> {
+                // langue choisie sur le site
+                if let Ok(v) = api(&ag, &c, "GET", "/auth/check", None) {
+                    EN.store(v["lang"] == "en", std::sync::atomic::Ordering::Relaxed);
+                }
                 let watch: Vec<WatchItem> = serde_json::from_value(api(&ag, &c, "GET", "/watchlist", None)?).unwrap_or_default();
                 let mut syms: Vec<String> = {
                     let mut s = sh.lock().unwrap();
@@ -191,23 +195,26 @@ fn worker(cfg: Arc<Mutex<Config>>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, w
                     for a in alarms.iter().filter(|a| a.triggered_at.is_some()) {
                         if !seen.contains(&format!("{}{}", a.id, a.triggered_at.unwrap())) {
                             let note = a.note.as_deref().map(|n| format!("\n{n}")).unwrap_or_default();
+                            let now = fmt_price(a.triggered_price.unwrap_or(a.price));
                             let body = if a.kind == "pct" {
-                                format!(
-                                    "{} a bougé de plus de {} % sur la période\nPrix actuel : {}{note}",
-                                    short(&a.symbol),
-                                    a.pct.unwrap_or(0.0),
-                                    fmt_price(a.triggered_price.unwrap_or(0.0))
-                                )
+                                let pct = a.pct.unwrap_or(0.0);
+                                if en() {
+                                    format!("{} moved more than {pct}% over the period\nCurrent price: {now}{note}", short(&a.symbol))
+                                } else {
+                                    format!("{} a bougé de plus de {pct} % sur la période\nPrix actuel : {now}{note}", short(&a.symbol))
+                                }
                             } else {
-                                let verb = if a.direction == "above" { "a dépassé" } else { "est passé sous" };
-                                format!(
-                                    "{} {verb} {}\nPrix actuel : {}{note}",
-                                    short(&a.symbol),
-                                    fmt_price(a.price),
-                                    fmt_price(a.triggered_price.unwrap_or(a.price))
-                                )
+                                let verb = match (en(), a.direction == "above") {
+                                    (true, true) => "went above",
+                                    (true, false) => "fell below",
+                                    (false, true) => "a dépassé",
+                                    (false, false) => "est passé sous",
+                                };
+                                let label = if en() { "Current price" } else { "Prix actuel" };
+                                format!("{} {verb} {}\n{label} : {now}{note}", short(&a.symbol), fmt_price(a.price))
                             };
-                            notify(&format!("🔔 Alarme {}", short(&a.symbol)), &body);
+                            let title = if en() { "🔔 Alert" } else { "🔔 Alarme" };
+                            notify(&format!("{title} {}", short(&a.symbol)), &body);
                         }
                     }
                 }
@@ -238,6 +245,71 @@ fn notify(title: &str, body: &str) {
     #[cfg(windows)]
     n.sound_name("Default");
     let _ = n.show();
+}
+
+// ============================================================================ langue
+// Langue choisie sur le site (renvoyée par le serveur) : français par défaut.
+static EN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn en() -> bool {
+    EN.load(std::sync::atomic::Ordering::Relaxed)
+}
+fn tr(fr: &str) -> String {
+    if !en() {
+        return fr.to_string();
+    }
+    match fr {
+        "Code d'accès refusé" => "Access code refused",
+        "Serveur non configuré" => "Server not configured",
+        "Chargement…" => "Loading…",
+        "Glisser pour déplacer · double-clic ou clic droit : alarmes et réglages" => "Drag to move · double-click or right-click: alerts and settings",
+        "🔔 Alarmes" => "🔔 Alerts",
+        "▭ Bandeau" => "▭ Price bar",
+        "🔌 Connexion" => "🔌 Connection",
+        "Connectez-vous au serveur (onglet Connexion) pour gérer vos alarmes." => "Connect to the server (Connection tab) to manage your alerts.",
+        "Nouvelle alarme" => "New alert",
+        "Symbole" => "Symbol",
+        "Prix cible" => "Target price",
+        "Note" => "Note",
+        "facultatif" => "optional",
+        "＋ Créer l'alarme" => "＋ Create alert",
+        "Alarme créée ✔" => "Alert created ✔",
+        "⚠ Prix invalide" => "⚠ Invalid price",
+        "Aucune alarme pour l'instant." => "No alerts yet.",
+        "▲ au-dessus de" => "▲ above",
+        "▼ sous" => "▼ below",
+        "Alarme supprimée" => "Alert deleted",
+        "Alarme réactivée" => "Alert re-armed",
+        "Supprimer" => "Delete",
+        "Réactiver" => "Re-arm",
+        "Afficher le bandeau de prix" => "Show the price bar",
+        "Lancer VigieBar au démarrage de Windows" => "Start VigieBar with Windows",
+        "Symboles affichés dans le bandeau" => "Symbols shown in the price bar",
+        "Ils viennent de votre liste de suivi (modifiable sur le site)." => "They come from your watchlist (editable on the site).",
+        "Mode : vos favoris ★ du site (automatique)" => "Mode: your ★ favorites from the site (automatic)",
+        "Mode : sélection personnalisée" => "Mode: custom selection",
+        "Revenir aux favoris" => "Back to favorites",
+        "Remettre le bandeau en bas à droite" => "Move the bar back to the bottom right",
+        "Serveur Vigie" => "Vigie server",
+        "L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420" => "Your server address on the Zima, for example http://192.168.1.50:8420",
+        "Adresse" => "Address",
+        "Code d'accès" => "Access code",
+        "Tester et enregistrer" => "Test and save",
+        "Connexion…" => "Connecting…",
+        "Connecté au serveur ✔" => "Connected to the server ✔",
+        "Ouvrir le site" => "Open the site",
+        "● Connecté" => "● Connected",
+        "Ouvrir Vigie (site)" => "Open Vigie (site)",
+        "Alarmes et réglages…" => "Alerts and settings…",
+        "Afficher le bandeau" => "Show the price bar",
+        "Lancer au démarrage" => "Start with Windows",
+        "Quitter" => "Quit",
+        "VigieBar — Alarmes et réglages" => "VigieBar · Alerts and settings",
+        "ex : 105 000" => "e.g. 105000",
+        "Erreur serveur {}" => "Server error {}",
+        "Serveur injoignable ({})" => "Server unreachable ({})",
+        other => other,
+    }
+    .to_string()
 }
 
 // ============================================================================ utilitaires
@@ -381,6 +453,7 @@ struct VigieApp {
     ui_rx: Receiver<UiMsg>,
     tray: Option<Tray>,
     tray_key: String,
+    tray_en: bool,
     panel_open: bool,
     tab: Tab,
     quitting: bool,
@@ -435,6 +508,7 @@ impl VigieApp {
             ui_rx,
             tray,
             tray_key: String::new(),
+            tray_en: false,
             panel_open: first_run,
             tab: if first_run { Tab::Connection } else { Tab::Alarms },
             quitting: false,
@@ -464,7 +538,7 @@ impl VigieApp {
     }
 
     /// Lance une requête en arrière-plan puis rafraîchit les données.
-    fn background(&self, method: &'static str, path: String, body: Option<Value>, ok_msg: &'static str) {
+    fn background(&self, method: &'static str, path: String, body: Option<Value>, ok_msg: String) {
         let (c, wake, msg) = (self.cfg.lock().unwrap().clone(), self.wake.clone(), self.msg.clone());
         std::thread::spawn(move || {
             let r = api(&agent(), &c, method, &path, body);
@@ -507,6 +581,14 @@ impl VigieApp {
 
     fn update_tray(&mut self) {
         let Some(t) = &self.tray else { return };
+        if self.tray_en != en() {
+            self.tray_en = en();
+            t.open_site.set_text(tr("Ouvrir Vigie (site)"));
+            t.open_panel.set_text(tr("Alarmes et réglages…"));
+            t.show_bar.set_text(tr("Afficher le bandeau"));
+            t.autostart.set_text(tr("Lancer au démarrage"));
+            t.quit.set_text(tr("Quitter"));
+        }
         let c = self.cfg.lock().unwrap().clone();
         let s = self.sh.lock().unwrap();
         let syms = bar_symbols(&c, &s);
@@ -521,7 +603,7 @@ impl VigieApp {
         }
         let active = s.alarms.iter().filter(|a| a.active).count();
         if active > 0 {
-            lines.push(format!("🔔 {active} alarme(s) active(s)"));
+            lines.push(if en() { format!("🔔 {active} active alert(s)") } else { format!("🔔 {active} alarme(s) active(s)") });
         }
         let mut tip = if lines.is_empty() { "VigieBar".to_string() } else { lines.join("\n") };
         tip.truncate(120);
@@ -551,7 +633,7 @@ impl VigieApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if items.is_empty() || (!status.0.is_empty() && items.iter().all(|i| i.1.is_none())) {
-                    let t = if status.0.is_empty() { "Chargement…".to_string() } else { status.0.clone() };
+                    let t = if status.0.is_empty() { tr("Chargement…").to_string() } else { status.0.clone() };
                     ui.label(RichText::new(t).color(DIM).size(12.5));
                 }
                 for (i, (sym, q)) in items.iter().enumerate() {
@@ -586,7 +668,7 @@ impl VigieApp {
         if resp.double_clicked() || resp.secondary_clicked() {
             self.panel_open = true;
         }
-        resp.on_hover_text("Glisser pour déplacer · double-clic ou clic droit : alarmes et réglages");
+        resp.on_hover_text(tr("Glisser pour déplacer · double-clic ou clic droit : alarmes et réglages"));
 
         // ajuste la taille de la fenêtre au contenu
         let want = rect.size() + egui::vec2(2.0, 2.0);
@@ -638,9 +720,9 @@ impl VigieApp {
         }
         egui::Frame::central_panel(ui.style()).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Alarms, RichText::new("🔔 Alarmes").size(14.0));
-                ui.selectable_value(&mut self.tab, Tab::Bar, RichText::new("▭ Bandeau").size(14.0));
-                ui.selectable_value(&mut self.tab, Tab::Connection, RichText::new("🔌 Connexion").size(14.0));
+                ui.selectable_value(&mut self.tab, Tab::Alarms, RichText::new(tr("🔔 Alarmes")).size(14.0));
+                ui.selectable_value(&mut self.tab, Tab::Bar, RichText::new(tr("▭ Bandeau")).size(14.0));
+                ui.selectable_value(&mut self.tab, Tab::Connection, RichText::new(tr("🔌 Connexion")).size(14.0));
             });
             ui.separator();
             let msg = self.msg.lock().unwrap().clone();
@@ -662,15 +744,15 @@ impl VigieApp {
             (s.watch.clone(), s.alarms.clone(), s.quotes.clone())
         };
         if watch.is_empty() {
-            ui.label(RichText::new("Connectez-vous au serveur (onglet Connexion) pour gérer vos alarmes.").color(DIM));
+            ui.label(RichText::new(tr("Connectez-vous au serveur (onglet Connexion) pour gérer vos alarmes.")).color(DIM));
             return;
         }
         if self.f_symbol.is_empty() || !watch.iter().any(|w| w.symbol == self.f_symbol) {
             self.f_symbol = watch[0].symbol.clone();
         }
-        ui.label(RichText::new("Nouvelle alarme").strong());
+        ui.label(RichText::new(tr("Nouvelle alarme")).strong());
         egui::Grid::new("new_alarm").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-            ui.label("Symbole");
+            ui.label(tr("Symbole"));
             let sel = watch.iter().find(|w| w.symbol == self.f_symbol).map(|w| format!("{} — {}", short(&w.symbol), w.name)).unwrap_or_default();
             egui::ComboBox::from_id_salt("sym").width(260.0).selected_text(sel).show_ui(ui, |ui| {
                 for w in &watch {
@@ -681,37 +763,37 @@ impl VigieApp {
                 }
             });
             ui.end_row();
-            ui.label("Prix cible");
+            ui.label(tr("Prix cible"));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.f_price).desired_width(150.0).hint_text("ex : 105 000"));
+                ui.add(egui::TextEdit::singleline(&mut self.f_price).desired_width(150.0).hint_text(tr("ex : 105 000")));
                 if let Some(q) = quotes.get(&self.f_symbol) {
-                    if ui.small_button(format!("actuel : {} {}", fmt_price(q.price), cur(&q.currency))).clicked() {
+                    if ui.small_button(format!("{} {} {}", if en() { "current:" } else { "actuel :" }, fmt_price(q.price), cur(&q.currency))).clicked() {
                         self.f_price = fmt_price(q.price);
                     }
                 }
             });
             ui.end_row();
-            ui.label("Note");
-            ui.add(egui::TextEdit::singleline(&mut self.f_note).desired_width(260.0).hint_text("facultatif"));
+            ui.label(tr("Note"));
+            ui.add(egui::TextEdit::singleline(&mut self.f_note).desired_width(260.0).hint_text(tr("facultatif")));
             ui.end_row();
         });
-        if ui.button(RichText::new("＋ Créer l'alarme").strong()).clicked() {
+        if ui.button(RichText::new(tr("＋ Créer l'alarme")).strong()).clicked() {
             match parse_price(&self.f_price) {
                 Some(p) => {
                     let name = watch.iter().find(|w| w.symbol == self.f_symbol).map(|w| w.name.clone()).unwrap_or_default();
                     let body = serde_json::json!({ "symbol": self.f_symbol, "name": name, "price": p, "note": self.f_note });
-                    self.background("POST", "/alarms".into(), Some(body), "Alarme créée ✔");
+                    self.background("POST", "/alarms".into(), Some(body), tr("Alarme créée ✔"));
                     self.f_price.clear();
                     self.f_note.clear();
                 }
-                None => *self.msg.lock().unwrap() = "⚠ Prix invalide".into(),
+                None => *self.msg.lock().unwrap() = tr("⚠ Prix invalide").into(),
             }
         }
         ui.add_space(6.0);
         ui.separator();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if alarms.is_empty() {
-                ui.label(RichText::new("Aucune alarme pour l'instant.").color(DIM));
+                ui.label(RichText::new(tr("Aucune alarme pour l'instant.")).color(DIM));
             }
             let mut sorted = alarms.clone();
             sorted.sort_by_key(|a| (!a.active, -(a.triggered_at.unwrap_or(0))));
@@ -721,25 +803,25 @@ impl VigieApp {
                     ui.label(RichText::new(short(&a.symbol)).strong().color(TXT.gamma_multiply(alpha)));
                     if a.kind == "pct" {
                         let (txt, col) = match a.direction.as_str() {
-                            "up" => (format!("hausse ≥ {} %", a.pct.unwrap_or(0.0)), UP),
-                            "down" => (format!("baisse ≥ {} %", a.pct.unwrap_or(0.0)), DOWN),
-                            _ => (format!("variation ≥ ±{} %", a.pct.unwrap_or(0.0)), ACCENT),
+                            "up" => (format!("{} ≥ {} %", if en() { "rise" } else { "hausse" }, a.pct.unwrap_or(0.0)), UP),
+                            "down" => (format!("{} ≥ {} %", if en() { "drop" } else { "baisse" }, a.pct.unwrap_or(0.0)), DOWN),
+                            _ => (format!("{} ≥ ±{} %", if en() { "move" } else { "variation" }, a.pct.unwrap_or(0.0)), ACCENT),
                         };
                         ui.label(RichText::new(txt).color(col.gamma_multiply(alpha)));
                     } else {
-                        let (arrow, col) = if a.direction == "above" { ("▲ au-dessus de", UP) } else { ("▼ sous", DOWN) };
+                        let (arrow, col) = if a.direction == "above" { (tr("▲ au-dessus de"), UP) } else { (tr("▼ sous"), DOWN) };
                         ui.label(RichText::new(arrow).color(col.gamma_multiply(alpha)));
                         ui.label(RichText::new(fmt_price(a.price)).strong().color(TXT.gamma_multiply(alpha)));
                     }
                     if !a.active {
-                        ui.label(RichText::new(format!("déclenchée ({})", fmt_price(a.triggered_price.unwrap_or(0.0)))).color(DIM).size(11.0));
+                        ui.label(RichText::new(format!("{} ({})", if en() { "triggered" } else { "déclenchée" }, fmt_price(a.triggered_price.unwrap_or(0.0)))).color(DIM).size(11.0));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("✕").on_hover_text("Supprimer").clicked() {
-                            self.background("DELETE", format!("/alarms/{}", a.id), None, "Alarme supprimée");
+                        if ui.small_button("✕").on_hover_text(tr("Supprimer")).clicked() {
+                            self.background("DELETE", format!("/alarms/{}", a.id), None, tr("Alarme supprimée"));
                         }
-                        if !a.active && ui.small_button("↻").on_hover_text("Réactiver").clicked() {
-                            self.background("POST", format!("/alarms/{}/reactivate", a.id), None, "Alarme réactivée");
+                        if !a.active && ui.small_button("↻").on_hover_text(tr("Réactiver")).clicked() {
+                            self.background("POST", format!("/alarms/{}/reactivate", a.id), None, tr("Alarme réactivée"));
                         }
                     });
                 });
@@ -756,24 +838,24 @@ impl VigieApp {
         let watch = self.sh.lock().unwrap().watch.clone();
         let mut c = self.cfg.lock().unwrap().clone();
         let mut visible = c.bar_visible;
-        if ui.checkbox(&mut visible, "Afficher le bandeau de prix").changed() {
+        if ui.checkbox(&mut visible, tr("Afficher le bandeau de prix")).changed() {
             self.set_bar_visible(ctx, visible);
             c.bar_visible = visible;
         }
         let mut auto = autostart::enabled();
-        if cfg!(windows) && ui.checkbox(&mut auto, "Lancer VigieBar au démarrage de Windows").changed() {
+        if cfg!(windows) && ui.checkbox(&mut auto, tr("Lancer VigieBar au démarrage de Windows")).changed() {
             autostart::set(auto);
             if let Some(t) = &self.tray {
                 t.autostart.set_checked(auto);
             }
         }
         ui.add_space(8.0);
-        ui.label(RichText::new("Symboles affichés dans le bandeau").strong());
-        ui.label(RichText::new("Ils viennent de votre liste de suivi (modifiable sur le site).").color(DIM).size(11.5));
+        ui.label(RichText::new(tr("Symboles affichés dans le bandeau")).strong());
+        ui.label(RichText::new(tr("Ils viennent de votre liste de suivi (modifiable sur le site).")).color(DIM).size(11.5));
         let defaults = bar_symbols(&Config::default(), &self.sh.lock().unwrap());
         ui.horizontal(|ui| {
-            ui.label(RichText::new(if c.bar_symbols.is_empty() { "Mode : vos favoris ★ du site (automatique)" } else { "Mode : sélection personnalisée" }).color(ACCENT).size(11.5));
-            if !c.bar_symbols.is_empty() && ui.small_button("Revenir aux favoris").clicked() {
+            ui.label(RichText::new(if c.bar_symbols.is_empty() { tr("Mode : vos favoris ★ du site (automatique)") } else { tr("Mode : sélection personnalisée") }).color(ACCENT).size(11.5));
+            if !c.bar_symbols.is_empty() && ui.small_button(tr("Revenir aux favoris")).clicked() {
                 let mut cfg = self.cfg.lock().unwrap();
                 cfg.bar_symbols.clear();
                 save_config(&cfg);
@@ -802,7 +884,7 @@ impl VigieApp {
             let _ = self.wake.send(());
         }
         ui.add_space(8.0);
-        if ui.button("Remettre le bandeau en bas à droite").clicked() {
+        if ui.button(tr("Remettre le bandeau en bas à droite")).clicked() {
             let mut cfg = self.cfg.lock().unwrap();
             cfg.bar_pos = None;
             save_config(&cfg);
@@ -811,21 +893,21 @@ impl VigieApp {
     }
 
     fn conn_tab(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Serveur Vigie").strong());
-        ui.label(RichText::new("L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420").color(DIM).size(11.5));
+        ui.label(RichText::new(tr("Serveur Vigie")).strong());
+        ui.label(RichText::new(tr("L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420")).color(DIM).size(11.5));
         egui::Grid::new("conn").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-            ui.label("Adresse");
+            ui.label(tr("Adresse"));
             ui.add(egui::TextEdit::singleline(&mut self.f_url).desired_width(300.0).hint_text("http://192.168.1.50:8420"));
             ui.end_row();
-            ui.label("Code d'accès");
+            ui.label(tr("Code d'accès"));
             ui.add(egui::TextEdit::singleline(&mut self.f_code).desired_width(150.0).password(true));
             ui.end_row();
         });
         ui.horizontal(|ui| {
-            if ui.button(RichText::new("Tester et enregistrer").strong()).clicked() {
+            if ui.button(RichText::new(tr("Tester et enregistrer")).strong()).clicked() {
                 let test = Config { server_url: self.f_url.trim().to_string(), code: self.f_code.trim().to_string(), ..Default::default() };
                 let (cfg, wake, msg) = (self.cfg.clone(), self.wake.clone(), self.msg.clone());
-                *msg.lock().unwrap() = "Connexion…".into();
+                *msg.lock().unwrap() = tr("Connexion…").into();
                 std::thread::spawn(move || {
                     let r = api(&agent(), &test, "GET", "/auth/check", None);
                     *msg.lock().unwrap() = match r {
@@ -835,21 +917,21 @@ impl VigieApp {
                             c.code = test.code.clone();
                             save_config(&c);
                             let _ = wake.send(());
-                            "Connecté au serveur ✔".into()
+                            tr("Connecté au serveur ✔").into()
                         }
                         Err(e) => format!("⚠ {e}"),
                     };
                 });
             }
             let url = base(&self.cfg.lock().unwrap());
-            if !url.is_empty() && ui.button("Ouvrir le site").clicked() {
+            if !url.is_empty() && ui.button(tr("Ouvrir le site")).clicked() {
                 open_url(&url);
             }
         });
         let s = self.sh.lock().unwrap();
         ui.add_space(6.0);
         if s.connected {
-            ui.label(RichText::new("● Connecté").color(UP));
+            ui.label(RichText::new(tr("● Connecté")).color(UP));
         } else if !s.status.is_empty() {
             ui.label(RichText::new(format!("● {}", s.status)).color(DIM));
         }
@@ -861,11 +943,11 @@ fn build_tray(bar_visible: bool) -> Option<Tray> {
         return None;
     }
     let menu = Menu::new();
-    let open_site = MenuItem::new("Ouvrir Vigie (site)", true, None);
-    let open_panel = MenuItem::new("Alarmes et réglages…", true, None);
-    let show_bar = CheckMenuItem::new("Afficher le bandeau", true, bar_visible, None);
-    let autostart = CheckMenuItem::new("Lancer au démarrage", cfg!(windows), autostart::enabled(), None);
-    let quit = MenuItem::new("Quitter", true, None);
+    let open_site = MenuItem::new(tr("Ouvrir Vigie (site)"), true, None);
+    let open_panel = MenuItem::new(tr("Alarmes et réglages…"), true, None);
+    let show_bar = CheckMenuItem::new(tr("Afficher le bandeau"), true, bar_visible, None);
+    let autostart = CheckMenuItem::new(tr("Lancer au démarrage"), cfg!(windows), autostart::enabled(), None);
+    let quit = MenuItem::new(tr("Quitter"), true, None);
     let _ = menu.append(&open_site);
     let _ = menu.append(&open_panel);
     let _ = menu.append(&PredefinedMenuItem::separator());
@@ -933,7 +1015,7 @@ impl eframe::App for VigieApp {
             ctx.show_viewport_immediate(
                 ViewportId::from_hash_of("vigie_panel"),
                 ViewportBuilder::default()
-                    .with_title("VigieBar — Alarmes et réglages")
+                    .with_title(tr("VigieBar — Alarmes et réglages"))
                     .with_inner_size([520.0, 560.0])
                     .with_min_inner_size([420.0, 380.0]),
                 |ui, _class| self.panel_ui(ui),

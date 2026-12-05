@@ -17,10 +17,10 @@ function decimalsFor(p) { p = Math.abs(p); return p >= 1000 ? 2 : p >= 1 ? 2 : p
 function fmt(p, d) {
   if (p == null || !isFinite(p)) return '—';
   d = d ?? decimalsFor(p);
-  return p.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  return p.toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 function fmtShort(p) { return fmt(p, Math.abs(p) >= 10000 ? 0 : decimalsFor(p)); }
-function fmtPct(c) { return (c >= 0 ? '+' : '') + c.toFixed(2).replace('.', ',') + ' %'; }
+function fmtPct(c) { const v = c.toFixed(2); return (c >= 0 ? '+' : '') + (LANG === 'fr' ? v.replace('.', ',') + ' %' : v + '%'); }
 function shortSym(s) { return s.replace(/^BINANCE:/, ''); }
 function curSym(c) { return CUR[c] ?? c ?? ''; }
 function parsePrice(t) { return parseFloat(String(t).replace(/[\s €$]/g, '').replace(',', '.')); }
@@ -35,6 +35,42 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('vigie_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('vigie_' + k, JSON.stringify(v)); } catch {} },
 };
+
+// ============================================================ thème (couleurs lues dans les variables CSS)
+const T = {};
+const _cv = document.createElement('canvas'); _cv.width = _cv.height = 1;
+const _cx = _cv.getContext('2d', { willReadFrequently: true });
+function cssHex(name) {
+  const el = document.createElement('span'); el.style.color = `var(${name})`; el.style.display = 'none';
+  document.body.appendChild(el); const c = getComputedStyle(el).color; el.remove();
+  _cx.clearRect(0, 0, 1, 1); _cx.fillStyle = '#000'; _cx.fillStyle = c; _cx.fillRect(0, 0, 1, 1);
+  const d = _cx.getImageData(0, 0, 1, 1).data;
+  return '#' + [d[0], d[1], d[2]].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+function alpha(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function readTheme() {
+  for (const k of ['bg', 'panel', 'panel2', 'text', 'dim', 'faint', 'sep', 'line', 'line-strong', 'accent', 'up', 'down']) T[k.replace('-', '_')] = cssHex('--' + k);
+}
+function chartOpts() {
+  return {
+    layout: { background: { type: 'solid', color: T.bg }, textColor: T.dim },
+    grid: { vertLines: { color: T.sep }, horzLines: { color: T.sep } },
+    crosshair: { vertLine: { color: T.faint, labelBackgroundColor: T.line_strong }, horzLine: { color: T.faint, labelBackgroundColor: T.line_strong } },
+    rightPriceScale: { borderColor: T.line }, timeScale: { borderColor: T.line },
+  };
+}
+function candleOpts() { return { upColor: T.up, downColor: T.down, wickUpColor: T.up, wickDownColor: T.down }; }
+function volColor(b) { return alpha(b.close >= b.open ? T.up : T.down, 0.35); }
+// applique un thème déjà posé sur la page à tous les graphiques
+function applyChartTheme() {
+  readTheme();
+  if (!chart) return;
+  chart.applyOptions(chartOpts()); candleSeries.applyOptions(candleOpts());
+  volSeries.setData(volData());
+  minis.forEach((m) => { m.chart.applyOptions(chartOpts()); m.series.applyOptions(candleOpts()); });
+  buildIndicators(); scheduleDraw();
+  document.querySelector('meta[name=theme-color]').setAttribute('content', T.bg);
+}
 
 // ============================================================ API
 let CODE = store.get('code', '');
@@ -87,17 +123,18 @@ $('#loginForm').addEventListener('submit', async (e) => {
 // ============================================================ graphique
 let chart, candleSeries, volSeries, alarmLines = [];
 function initChart() {
+  readTheme();
   chart = LWC.createChart($('#chart'), {
     autoSize: true,
-    layout: { background: { type: 'solid', color: '#0e1015' }, textColor: '#8b91a1', fontFamily: 'Inter, Segoe UI, system-ui, sans-serif', fontSize: 11, attributionLogo: true },
-    grid: { vertLines: { color: '#181c25' }, horzLines: { color: '#181c25' } },
-    crosshair: { mode: LWC.CrosshairMode.Normal, vertLine: { color: '#5d6475', labelBackgroundColor: '#2a3040' }, horzLine: { color: '#5d6475', labelBackgroundColor: '#2a3040' } },
-    rightPriceScale: { borderColor: '#242936' },
-    timeScale: { borderColor: '#242936', timeVisible: true, secondsVisible: false, rightOffset: 10 },
-    localization: { locale: 'fr-FR', priceFormatter: (p) => fmt(p, S.prec) },
+    layout: { background: { type: 'solid', color: T.bg }, textColor: T.dim, fontFamily: 'Inter, Segoe UI, system-ui, sans-serif', fontSize: 11, attributionLogo: true },
+    grid: { vertLines: { color: T.sep }, horzLines: { color: T.sep } },
+    crosshair: { mode: LWC.CrosshairMode.Normal, vertLine: { color: T.faint, labelBackgroundColor: T.line_strong }, horzLine: { color: T.faint, labelBackgroundColor: T.line_strong } },
+    rightPriceScale: { borderColor: T.line },
+    timeScale: { borderColor: T.line, timeVisible: true, secondsVisible: false, rightOffset: 10 },
+    localization: { locale: LOC, priceFormatter: (p) => fmt(p, S.prec) },
   });
   candleSeries = chart.addSeries(LWC.CandlestickSeries, {
-    upColor: '#22c38e', downColor: '#f0505f', borderVisible: false, wickUpColor: '#22c38e', wickDownColor: '#f0505f',
+    ...candleOpts(), borderVisible: false,
   });
   candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.2 } });
   volSeries = chart.addSeries(LWC.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
@@ -166,7 +203,7 @@ function rebuildTimeline() {
   for (const c of Object.values(cmpSeries)) for (const b of c.bars) set.add(b.time);
   S.tl = [...set].sort((a, b) => a - b);
 }
-function volData() { return S.bars.map((b) => ({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,195,142,.35)' : 'rgba(240,80,95,.35)' })); }
+function volData() { return S.bars.map((b) => ({ time: b.time, value: b.volume, color: volColor(b) })); }
 
 // ---------- historique plus ancien : chargé quand on fait défiler vers la gauche
 S.more = { loading: false, done: false };
@@ -212,7 +249,7 @@ async function refreshCandles() {
     for (const b of mapBars(c.candles)) {
       if (b.time < lastT) continue;
       candleSeries.update(b);
-      volSeries.update({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,195,142,.35)' : 'rgba(240,80,95,.35)' });
+      volSeries.update({ time: b.time, value: b.volume, color: volColor(b) });
       if (b.time === S.bars[S.bars.length - 1].time) S.bars[S.bars.length - 1] = b; else S.bars.push(b);
     }
     refreshIndicators();
@@ -239,7 +276,7 @@ function updateLegend(p) {
   if (!bar) { $('#legend').innerHTML = `<div class="t">${name} · ${tfl}</div>`; return; }
   const c = bar.close >= bar.open ? 'up' : 'down';
   $('#legend').innerHTML = `<div class="t">${name} · ${tfl} · <span class="dim">${esc(curSym(S.currency))}</span></div>
-    <div>O <b class="${c}">${fmt(bar.open, S.prec)}</b> H <b class="${c}">${fmt(bar.high, S.prec)}</b> B <b class="${c}">${fmt(bar.low, S.prec)}</b> C <b class="${c}">${fmt(bar.close, S.prec)}</b></div>${indLegend()}${cmpLegend()}`;
+    <div>O <b class="${c}">${fmt(bar.open, S.prec)}</b> H <b class="${c}">${fmt(bar.high, S.prec)}</b> ${LANG === 'en' ? 'L' : 'B'} <b class="${c}">${fmt(bar.low, S.prec)}</b> C <b class="${c}">${fmt(bar.close, S.prec)}</b></div>${indLegend()}${cmpLegend()}`;
 }
 
 function renderTfs() {
@@ -373,7 +410,7 @@ function drawShape(d, sel, w, preview = false) {
   if (sel && !preview) for (const p of handles(d)) handle(p.x, p.y);
 }
 function line(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
-function handle(x, y) { ctx.setLineDash([]); ctx.fillStyle = '#0e1015'; ctx.beginPath(); ctx.arc(x, y, isTouch ? 7 : 5, 0, 7); ctx.fill(); ctx.lineWidth = 2; ctx.stroke(); }
+function handle(x, y) { ctx.setLineDash([]); ctx.fillStyle = T.bg; ctx.beginPath(); ctx.arc(x, y, isTouch ? 7 : 5, 0, 7); ctx.fill(); ctx.lineWidth = 2; ctx.stroke(); }
 function handles(d) {
   const pts = d.points.map(toXY).filter(Boolean);
   if (d.type === 'hline' && pts[0]) return [{ x: S.hover ? clamp(S.hover.x, 30, paneSize().w - 30) : paneSize().w / 2, y: pts[0].y, i: 0 }];
@@ -831,7 +868,7 @@ $('#alarmKind').addEventListener('click', (e) => { const b = e.target.closest('[
 function alarmCond(a) {
   if (a.kind === 'pct') {
     const t = { up: '<span class="up">▲ hausse ≥</span>', down: '<span class="down">▼ baisse ≥</span>' }[a.direction] || '<span style="color:var(--accent)">⇅ variation ≥ ±</span>';
-    return `${t} <b>${String(a.pct).replace('.', ',')} %</b>`;
+    return `${t} <b>${LANG === 'fr' ? String(a.pct).replace('.', ',') + ' %' : a.pct + '%'}</b>`;
   }
   return `${a.direction === 'above' ? '<span class="up">▲ monte au-dessus de</span>' : '<span class="down">▼ descend sous</span>'} <b>${fmt(a.price)}</b>`;
 }
@@ -871,7 +908,7 @@ function renderAlarms() {
   const act = S.alarms.filter((a) => a.active), done = S.alarms.filter((a) => !a.active).sort((a, b) => (b.triggered_at || 0) - (a.triggered_at || 0));
   $('#alarmCount').hidden = !act.length; $('#alarmCount').textContent = act.length;
   const item = (a) => {
-    const when = a.triggered_at ? `Déclenchée le ${new Date(a.triggered_at * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} à ${fmt(a.triggered_price)}` : `Créée le ${new Date(a.created_at * 1000).toLocaleDateString('fr-FR')}`;
+    const when = a.triggered_at ? `Déclenchée le ${new Date(a.triggered_at * 1000).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' })} à ${fmt(a.triggered_price)}` : `Créée le ${new Date(a.created_at * 1000).toLocaleDateString(LOC)}`;
     return `<li class="a-item ${a.active ? '' : 'done'}" data-sym="${esc(a.symbol)}">
       <div class="a-title">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))} <span class="dim small">${esc(a.name)}</span></div>
       <div class="a-cond">${alarmCond(a)}</div>
@@ -898,7 +935,7 @@ function renderAlarmLines() {
   alarmLines.forEach((l) => candleSeries.removePriceLine(l)); alarmLines = [];
   for (const a of S.alarms) {
     if (!a.active || a.symbol !== S.symbol || a.kind === 'pct') continue;
-    alarmLines.push(candleSeries.createPriceLine({ price: a.price, color: '#f0b429', lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: true, title: '🔔' }));
+    alarmLines.push(candleSeries.createPriceLine({ price: a.price, color: T.accent, lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: true, title: '🔔' }));
   }
 }
 function announceAlarm(a) {
@@ -908,7 +945,7 @@ function announceAlarm(a) {
   toast('🔔 ' + esc(msg), 'alarm');
   beep();
   if ('Notification' in window && Notification.permission === 'granted') {
-    navigator.serviceWorker?.getRegistration().then((reg) => reg ? reg.showNotification('Alarme Vigie', { body: msg, icon: 'icons/icon-192.png', tag: a.id }) : new Notification('Alarme Vigie', { body: msg }))
+    navigator.serviceWorker?.getRegistration().then((reg) => reg ? reg.showNotification(tr('Alarme Vigie'), { body: tr(msg), icon: 'icons/icon-192.png', tag: a.id }) : new Notification(tr('Alarme Vigie'), { body: tr(msg) }))
       .catch(() => {});
   }
 }
@@ -946,7 +983,7 @@ const settingsDlg = $('#settingsDlg');
 function fmtDate(iso) {
   if (!iso) return '';
   const d = new Date(iso); if (isNaN(d)) return '';
-  return d.toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+  return d.toLocaleString(LOC, { dateStyle: 'long', timeStyle: 'short' });
 }
 async function checkVersion() {
   $('#verInst').textContent = S.version ? `n° ${S.version}` : '?';
@@ -965,6 +1002,7 @@ async function checkVersion() {
 }
 async function openSettings() {
   $('#srvUrl').textContent = location.origin;
+  renderThemeUI();
   checkVersion();
   settingsDlg.showModal();
   refreshTg();
@@ -1065,11 +1103,11 @@ function buildIndicators() {
   let pane = 1;
   if (IND.rsi.on) {
     const s = line(() => toLine(rsiArr(closes(), IND.rsi.p)), '#b07cff', pane, 1.5, 0, { lastValueVisible: true, title: 'RSI ' + IND.rsi.p, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } });
-    [70, 30].forEach((v) => s.createPriceLine({ price: v, color: '#4a5164', lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
+    [70, 30].forEach((v) => s.createPriceLine({ price: v, color: T.faint, lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
     pane++;
   }
   if (IND.macd.on) {
-    add(LWC.HistogramSeries, {}, pane, () => { const { macd, sig } = macdCalc(); return macd.map((v, i) => (!isNaN(v) && !isNaN(sig[i]) ? { time: S.bars[i].time, value: v - sig[i], color: v - sig[i] >= 0 ? 'rgba(34,195,142,.6)' : 'rgba(240,80,95,.6)' } : null)).filter(Boolean); });
+    add(LWC.HistogramSeries, {}, pane, () => { const { macd, sig } = macdCalc(); return macd.map((v, i) => (!isNaN(v) && !isNaN(sig[i]) ? { time: S.bars[i].time, value: v - sig[i], color: alpha(v - sig[i] >= 0 ? T.up : T.down, 0.6) } : null)).filter(Boolean); });
     line(() => toLine(macdCalc().macd), '#4c9cff', pane);
     line(() => toLine(macdCalc().sig), '#ff9f43', pane);
   }
@@ -1250,13 +1288,13 @@ function createMini(i) {
   $('#charts').appendChild(el);
   const ch = LWC.createChart(el.querySelector('.mini-chart'), {
     autoSize: true,
-    layout: { background: { type: 'solid', color: '#0e1015' }, textColor: '#8b91a1', fontSize: 10, attributionLogo: false },
-    grid: { vertLines: { color: '#161a22' }, horzLines: { color: '#161a22' } },
-    rightPriceScale: { borderColor: '#242936' }, timeScale: { borderColor: '#242936', timeVisible: true, rightOffset: 4 },
+    ...chartOpts(),
+    layout: { background: { type: 'solid', color: T.bg }, textColor: T.dim, fontSize: 10, attributionLogo: false },
+    timeScale: { borderColor: T.line, timeVisible: true, rightOffset: 4 },
     crosshair: { mode: LWC.CrosshairMode.Normal },
-    localization: { locale: 'fr-FR' },
+    localization: { locale: LOC },
   });
-  const series = ch.addSeries(LWC.CandlestickSeries, { upColor: '#22c38e', downColor: '#f0505f', borderVisible: false, wickUpColor: '#22c38e', wickDownColor: '#f0505f' });
+  const series = ch.addSeries(LWC.CandlestickSeries, { ...candleOpts(), borderVisible: false });
   const m = { el, chart: ch, series, i };
   minis.push(m);
   el.querySelector('.mini-sym').onclick = () => { searchTarget = i; openSearch(); };
@@ -1354,6 +1392,52 @@ window.vigieBack = () => {
   if (S.tool !== 'cursor' || S.selected) { setTool('cursor'); S.selected = null; updateDelBtn(); scheduleDraw(); return true; }
   return false;
 };
+
+// ============================================================ apparence (thème par appareil)
+const THEME_BASE = {
+  dark: { bg: '#0e1015', panel: '#14171e', text: '#e6e8ee', accent: '#f0b429', up: '#22c38e', down: '#f0505f' },
+  light: { bg: '#f3f4f7', panel: '#ffffff', text: '#1b1f27', accent: '#c98a04', up: '#0f9a6b', down: '#d8394a' },
+};
+const THEME_KEYS = [['bg', 'Fond'], ['panel', 'Panneaux'], ['text', 'Texte'], ['accent', 'Accent'], ['up', 'Hausse'], ['down', 'Baisse']];
+let THEME = store.get('theme', { mode: 'dark' });
+function lum(h) { const n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; }
+function applyThemeVars() {
+  const r = document.documentElement;
+  THEME_KEYS.forEach(([k]) => r.style.removeProperty('--' + k)); r.style.removeProperty('--on-accent');
+  delete r.dataset.theme;
+  if (THEME.mode === 'light') r.dataset.theme = 'light';
+  if (THEME.mode === 'custom' && THEME.custom) {
+    const c = THEME.custom;
+    if (lum(c.bg) > 0.5) r.dataset.theme = 'light';
+    THEME_KEYS.forEach(([k]) => c[k] && r.style.setProperty('--' + k, c[k]));
+    r.style.setProperty('--on-accent', lum(c.accent) > 0.55 ? '#1a1405' : '#ffffff');
+  }
+}
+function setTheme(th) { THEME = th; store.set('theme', th); applyThemeVars(); applyChartTheme(); renderThemeUI(); }
+function renderThemeUI() {
+  $$('#themeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === THEME.mode));
+  $('#themeCustom').hidden = THEME.mode !== 'custom';
+  if (THEME.mode === 'custom') {
+    $('#themeColors').innerHTML = THEME_KEYS.map(([k, l]) => `<label class="tc"><input type="color" data-tk="${k}" value="${THEME.custom[k]}"><span>${t(l)}</span></label>`).join('');
+  }
+}
+$('#themeSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mode]'); if (!b) return;
+  const mode = b.dataset.mode;
+  if (mode === 'custom') setTheme({ mode, custom: THEME.custom || { ...THEME_BASE[THEME.mode === 'light' ? 'light' : 'dark'] } });
+  else setTheme({ ...THEME, mode });
+});
+$('#themeColors').addEventListener('input', (e) => {
+  const k = e.target.dataset.tk; if (!k) return;
+  THEME.custom[k] = e.target.value; store.set('theme', THEME); applyThemeVars(); applyChartTheme();
+});
+$('#themeFromDark').addEventListener('click', () => setTheme({ mode: 'custom', custom: { ...THEME_BASE.dark } }));
+$('#themeFromLight').addEventListener('click', () => setTheme({ mode: 'custom', custom: { ...THEME_BASE.light } }));
+$('#langSel').value = LANG;
+$('#langSel').addEventListener('change', (e) => {
+  store.set('lang', e.target.value);
+  api('/telegram', { method: 'PUT', body: { lang: e.target.value } }).catch(() => {}).finally(() => location.reload());
+});
 
 // ============================================================ démarrage
 let started = false;

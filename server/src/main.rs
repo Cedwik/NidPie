@@ -71,7 +71,7 @@ async fn main() {
     tokio::spawn(alarm_loop(state.clone()));
 
     let api = Router::new()
-        .route("/auth/check", get(|| async { Json(json!({ "ok": true, "version": version(), "build_date": build_date() })) }))
+        .route("/auth/check", get(auth_check))
         .route("/portfolio", get(get_portfolio).put(put_portfolio))
         .route("/notes", get(get_note).put(put_note))
         .route("/search", get(search))
@@ -106,6 +106,11 @@ async fn main() {
     println!("==============================================");
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port occupé");
     axum::serve(listener, app).await.unwrap();
+}
+
+async fn auth_check(State(st): State<AppState>) -> Json<Value> {
+    let lang = st.store.data.read().await.telegram.lang.clone();
+    Json(json!({ "ok": true, "version": version(), "build_date": build_date(), "lang": if lang.is_empty() { "fr".to_string() } else { lang } }))
 }
 
 fn build_date() -> String {
@@ -364,6 +369,7 @@ async fn get_telegram(State(st): State<AppState>) -> Json<Value> {
 struct TgPut {
     token: Option<String>,
     chat_id: Option<String>,
+    lang: Option<String>,
 }
 async fn put_telegram(State(st): State<AppState>, Json(p): Json<TgPut>) -> Json<Value> {
     {
@@ -373,6 +379,9 @@ async fn put_telegram(State(st): State<AppState>, Json(p): Json<TgPut>) -> Json<
         }
         if let Some(c) = p.chat_id {
             d.telegram.chat_id = c.trim().to_string();
+        }
+        if let Some(l) = p.lang.filter(|l| l == "fr" || l == "en") {
+            d.telegram.lang = l;
         }
         st.store.save(&mut d);
     }
@@ -411,7 +420,8 @@ async fn detect_telegram(State(st): State<AppState>) -> ApiResult {
 }
 
 async fn test_telegram(State(st): State<AppState>) -> ApiResult {
-    send_telegram(&st, "✅ <b>Vigie</b> est bien connecté. Vos alertes de prix arriveront ici.")
+    let en = st.store.data.read().await.telegram.lang == "en";
+    send_telegram(&st, if en { "✅ <b>Vigie</b> is connected. Your price alerts will arrive here." } else { "✅ <b>Vigie</b> est bien connecté. Vos alertes de prix arriveront ici." })
         .await
         .map(|_| Json(json!({ "ok": true })))
         .map_err(|e| err(StatusCode::BAD_GATEWAY, e))
@@ -502,19 +512,30 @@ async fn alarm_loop(st: AppState) {
                 st.store.save(&mut d);
             }
         }
+        let en = st.store.data.read().await.telegram.lang == "en";
         let mut grouped: HashMap<String, Vec<String>> = HashMap::new();
         for (a, p, cur, chg) in fired {
             let c = cur_symbol(&cur);
             let note = a.note.as_deref().map(|n| format!("\n📝 {n}")).unwrap_or_default();
             let msg = if a.kind == "pct" {
                 let arrow = if chg >= 0.0 { "📈" } else { "📉" };
-                format!(
-                    "🔔 <b>{}</b> {arrow} bouge de <b>{:+.2} %</b> (seuil ±{} %)\nPrix actuel : {} {c}{note}",
-                    a.name, chg, a.pct.unwrap_or(0.0), fmt_price(p)
-                )
+                if en {
+                    format!("🔔 <b>{}</b> {arrow} moved <b>{:+.2}%</b> (threshold ±{}%)\nCurrent price: {} {c}{note}", a.name, chg, a.pct.unwrap_or(0.0), fmt_price(p))
+                } else {
+                    format!(
+                        "🔔 <b>{}</b> {arrow} bouge de <b>{:+.2} %</b> (seuil ±{} %)\nPrix actuel : {} {c}{note}",
+                        a.name, chg, a.pct.unwrap_or(0.0), fmt_price(p)
+                    )
+                }
             } else {
-                let verb = if a.direction == "above" { "📈 a dépassé" } else { "📉 est passé sous" };
-                format!("🔔 <b>{}</b> {verb} <b>{} {c}</b>\nPrix actuel : {} {c}{note}", a.name, fmt_price(a.price), fmt_price(p))
+                let verb = match (en, a.direction == "above") {
+                    (true, true) => "📈 went above",
+                    (true, false) => "📉 fell below",
+                    (false, true) => "📈 a dépassé",
+                    (false, false) => "📉 est passé sous",
+                };
+                let label = if en { "Current price:" } else { "Prix actuel :" };
+                format!("🔔 <b>{}</b> {verb} <b>{} {c}</b>\n{label} {} {c}{note}", a.name, fmt_price(a.price), fmt_price(p))
             };
             println!("[alarme] {} {} {}", a.symbol, a.direction, a.price);
             grouped.entry(a.symbol.clone()).or_default().push(msg);

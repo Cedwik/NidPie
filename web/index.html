@@ -13,6 +13,22 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="app.css">
+<script>
+// thème et langue appliqués avant l'affichage (évite un flash de couleurs)
+(function () { try {
+  var r = document.documentElement, g = function (k) { var v = localStorage.getItem('vigie_' + k); return v ? JSON.parse(v) : null; };
+  var t = g('theme') || { mode: 'dark' };
+  var lum = function (h) { var n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+  if (t.mode === 'light') r.dataset.theme = 'light';
+  if (t.mode === 'custom' && t.custom) {
+    if (lum(t.custom.bg) > 0.5) r.dataset.theme = 'light';
+    ['bg', 'panel', 'text', 'accent', 'up', 'down'].forEach(function (k) { if (t.custom[k]) r.style.setProperty('--' + k, t.custom[k]); });
+    r.style.setProperty('--on-accent', lum(t.custom.accent) > 0.55 ? '#1a1405' : '#ffffff');
+  }
+  var l = g('lang') || ((navigator.language || 'fr').slice(0, 2) === 'fr' ? 'fr' : 'en');
+  r.lang = l;
+} catch (e) {} })();
+</script>
 </head>
 <body>
 
@@ -159,6 +175,17 @@
 <dialog id="settingsDlg" class="dlg">
   <div class="dlg-head"><div class="dlg-title">Réglages</div><button class="btn ghost icon" data-close>✕</button></div>
   <div class="dlg-body">
+    <h3>Apparence</h3>
+    <div class="seg theme-seg" id="themeSeg"><button data-mode="dark">Sombre</button><button data-mode="light">Clair</button><button data-mode="custom">Personnalisé</button></div>
+    <div id="themeCustom" hidden>
+      <div id="themeColors" class="theme-colors"></div>
+      <div class="row"><button class="btn" id="themeFromDark">Repartir du sombre</button><button class="btn" id="themeFromLight">Repartir du clair</button></div>
+    </div>
+    <p class="small dim">Le thème est enregistré sur cet appareil.</p>
+
+    <h3>Langue</h3>
+    <select id="langSel"><option value="fr">Français</option><option value="en">English</option></select>
+
     <h3>Alertes Telegram</h3>
     <p id="tgStatus" class="status"></p>
     <ol class="steps small">
@@ -195,6 +222,7 @@
 <div id="toast"></div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
