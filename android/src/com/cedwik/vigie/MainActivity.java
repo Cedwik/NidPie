@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        web.clearCache(true);   // repart toujours des fichiers actuels du serveur (le site est léger)
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         web.setBackgroundColor(getColor(R.color.bg));

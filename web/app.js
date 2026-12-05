@@ -1032,6 +1032,16 @@ $('#tgDetect').addEventListener('click', async () => {
 $('#tgTest').addEventListener('click', async () => {
   try { await api('/telegram/test', { method: 'POST' }); toast('Message de test envoyé 📨'); } catch (e) { toast('⚠ ' + esc(e.message)); }
 });
+// vide le cache du site et le service worker, puis recharge
+$('#hardReload').addEventListener('click', async () => {
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+    await Promise.all(regs.map((r) => r.unregister()));
+    const keys = await caches?.keys?.() || [];
+    await Promise.all(keys.map((k) => caches.delete(k)));
+  } catch {}
+  location.reload();
+});
 $('#logoutBtn').addEventListener('click', () => { store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin(); });
 settingsDlg.addEventListener('close', () => { if (mobile()) setView('chart'); });
 
