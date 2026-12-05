@@ -16,8 +16,13 @@ use market::Market;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use store::{Alarm, Group, Position, Store, WatchItem, new_id, now};
-use tower_http::{compression::CompressionLayer, cors::CorsLayer, services::{ServeDir, ServeFile}};
+use store::{Alarm, Group, Position, Snapshot, Store, WatchItem, new_id, now};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
+use std::time::Instant;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderName, HeaderValue};
+use tower_http::{compression::CompressionLayer, services::{ServeDir, ServeFile}, set_header::SetResponseHeaderLayer};
 
 #[derive(Clone)]
 struct AppState {
@@ -26,6 +31,13 @@ struct AppState {
     market: Arc<Market>,
     http: reqwest::Client,
     code: Arc<String>,
+    /// tentatives de code ratées par adresse IP (anti force brute)
+    fails: Arc<Mutex<HashMap<IpAddr, (u32, Instant)>>>,
+}
+
+/// Code refusé s'il est vide ou laissé à la valeur d'exemple (publique dans le dépôt).
+fn weak_code(c: &str) -> bool {
+    c.is_empty() || c.eq_ignore_ascii_case("change-moi") || c.eq_ignore_ascii_case("changeme")
 }
 
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
@@ -44,19 +56,27 @@ async fn main() {
 
     let store = Arc::new(Store::open(&data_dir));
 
-    // Code d'accès : variable VIGIE_CODE, sinon code généré et mémorisé
-    let code = {
+    // Code d'accès : variable VIGIE_CODE si elle est assez solide, sinon code aléatoire mémorisé
+    let (code, generated) = {
         let mut d = store.data.write().await;
         let env_code = std::env::var("VIGIE_CODE").unwrap_or_default().trim().to_string();
-        if !env_code.is_empty() {
-            env_code
+        if !weak_code(&env_code) {
+            if env_code.chars().count() < 6 {
+                println!("⚠ VIGIE_CODE est court : 8 caractères ou plus sont conseillés.");
+            }
+            (env_code, false)
         } else {
-            if d.access_code.is_empty() {
+            if !env_code.is_empty() {
+                println!("⚠ VIGIE_CODE est resté à la valeur d'exemple : un code aléatoire est utilisé à la place (voir ci-dessous).");
+            }
+            if weak_code(&d.access_code) {
                 use rand::Rng;
-                d.access_code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
+                const CH: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+                let mut r = rand::thread_rng();
+                d.access_code = (0..10).map(|_| CH[r.gen_range(0..CH.len())] as char).collect();
                 store.save(&mut d);
             }
-            d.access_code.clone()
+            (d.access_code.clone(), true)
         }
     };
 
@@ -66,13 +86,17 @@ async fn main() {
         market: Arc::new(Market::new(mock)),
         http: reqwest::Client::builder().timeout(Duration::from_secs(15)).build().unwrap(),
         code: Arc::new(code.clone()),
+        fails: Arc::new(Mutex::new(HashMap::new())),
     };
 
     tokio::spawn(alarm_loop(state.clone()));
+    tokio::spawn(snapshot_loop(state.clone()));
 
     let api = Router::new()
         .route("/auth/check", get(auth_check))
         .route("/portfolio", get(get_portfolio).put(put_portfolio))
+        .route("/portfolio/history", get(portfolio_history))
+        .route("/calendar", get(calendar))
         .route("/notes", get(get_note).put(put_note))
         .route("/search", get(search))
         .route("/candles", get(candles))
@@ -97,15 +121,29 @@ async fn main() {
         .nest_service("/download", ServeDir::new(&dl_dir))
         .fallback_service(ServeDir::new(&web_dir).fallback(ServeFile::new(index)))
         .layer(CompressionLayer::new())
-        .layer(CorsLayer::permissive())
+        // en-têtes de sécurité (pas de CORS : seul le site lui-même appelle l'API depuis un navigateur)
+        .layer(SetResponseHeaderLayer::overriding(HeaderName::from_static("x-frame-options"), HeaderValue::from_static("DENY")))
+        .layer(SetResponseHeaderLayer::overriding(HeaderName::from_static("x-content-type-options"), HeaderValue::from_static("nosniff")))
+        .layer(SetResponseHeaderLayer::overriding(HeaderName::from_static("referrer-policy"), HeaderValue::from_static("no-referrer")))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("content-security-policy"),
+            HeaderValue::from_static(
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+                 connect-src 'self' https://api.github.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+            ),
+        ))
         .with_state(state);
 
     println!("==============================================");
     println!(" Vigie (version {}) démarré sur le port {port}{}", version(), if mock { "  (MODE SIMULÉ)" } else { "" });
-    println!(" Code d'accès : {code}");
+    if generated {
+        println!(" Code d'accès généré : {code}  (définissez VIGIE_CODE pour choisir le vôtre)");
+    } else {
+        println!(" Code d'accès : celui de VIGIE_CODE");
+    }
     println!("==============================================");
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port occupé");
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap();
 }
 
 async fn auth_check(State(st): State<AppState>) -> Json<Value> {
@@ -122,15 +160,39 @@ fn version() -> String {
 }
 
 // -------------------------------------------------------------------- authentification
-async fn auth(State(st): State<AppState>, headers: HeaderMap, req: Request, next: Next) -> Response {
-    let header = headers.get("x-vigie-code").and_then(|v| v.to_str().ok()).map(str::to_string);
-    let query = req.uri().query().and_then(|q| {
-        q.split('&').find_map(|kv| kv.strip_prefix("code=").map(|v| v.to_string()))
-    });
-    let given = header.or(query).unwrap_or_default();
-    if given.trim() == st.code.as_str() {
+const MAX_FAILS: u32 = 10;
+const FAIL_WINDOW: Duration = Duration::from_secs(15 * 60);
+
+/// Comparaison en temps constant (ne révèle pas, par sa durée, combien de caractères sont justes).
+fn same(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    for i in 0..a.len().max(b.len()) {
+        diff |= (*a.get(i).unwrap_or(&0) ^ *b.get(i).unwrap_or(&0)) as usize;
+    }
+    diff == 0
+}
+
+async fn auth(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, req: Request, next: Next) -> Response {
+    let ip = addr.ip();
+    {
+        let mut f = st.fails.lock().unwrap();
+        f.retain(|_, (_, t)| t.elapsed() < FAIL_WINDOW);
+        if f.get(&ip).is_some_and(|(n, _)| *n >= MAX_FAILS) {
+            return (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": "trop d'essais : réessayez dans 15 minutes" }))).into_response();
+        }
+    }
+    let given = headers.get("x-vigie-code").and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_string();
+    if same(given.as_bytes(), st.code.as_bytes()) {
+        st.fails.lock().unwrap().remove(&ip);
         next.run(req).await
     } else {
+        let mut f = st.fails.lock().unwrap();
+        let e = f.entry(ip).or_insert((0, Instant::now()));
+        e.0 += 1;
+        e.1 = Instant::now();
+        if e.0 == MAX_FAILS {
+            println!("[sécurité] {ip} bloquée 15 minutes après {MAX_FAILS} codes faux");
+        }
         (StatusCode::UNAUTHORIZED, Json(json!({ "error": "code d'accès invalide" }))).into_response()
     }
 }
@@ -141,7 +203,8 @@ struct SearchQ {
     q: String,
 }
 async fn search(State(st): State<AppState>, Query(q): Query<SearchQ>) -> Json<Value> {
-    Json(json!(st.market.search(&q.q).await))
+    let q: String = q.q.chars().take(64).collect();
+    Json(json!(st.market.search(&q).await))
 }
 
 #[derive(Deserialize)]
@@ -318,6 +381,79 @@ async fn put_portfolio(State(st): State<AppState>, Json(list): Json<Vec<Position
     st.store.save(&mut d);
     Json(json!(d.positions))
 }
+async fn portfolio_history(State(st): State<AppState>) -> Json<Value> {
+    Json(json!(st.store.data.read().await.portfolio_history))
+}
+
+/// Une fois par heure : valeur du portefeuille en euros, enregistrée pour la journée en cours.
+async fn snapshot_loop(st: AppState) {
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let mut tick = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        tick.tick().await;
+        let positions = st.store.data.read().await.positions.clone();
+        if positions.is_empty() {
+            continue;
+        }
+        let mut syms: Vec<String> = positions.iter().map(|p| p.symbol.clone()).collect();
+        syms.push("EURUSD=X".into());
+        syms.sort();
+        syms.dedup();
+        let q = st.market.quotes(&syms).await;
+        let fx = q.get("EURUSD=X").map(|x| x.price).filter(|x| *x > 0.0);
+        let to_eur = |v: f64, cur: &str| match cur {
+            "EUR" => Some(v),
+            "USD" => fx.map(|f| v / f),
+            _ => None,
+        };
+        let (mut value, mut cost, mut cost_ok) = (0.0, 0.0, true);
+        let mut missing = false;
+        for p in &positions {
+            let Some(x) = q.get(&p.symbol) else { missing = true; continue };
+            match to_eur(p.qty * x.price, &x.currency) {
+                Some(v) => value += v,
+                None => missing = true,
+            }
+            match p.cost.and_then(|c| to_eur(c * p.qty, &x.currency)) {
+                Some(c) => cost += c,
+                None => cost_ok = false,
+            }
+        }
+        if missing || value <= 0.0 {
+            continue; // cours incomplets : on ne fausse pas l'historique
+        }
+        let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let snap = Snapshot { date: date.clone(), value: (value * 100.0).round() / 100.0, cost: cost_ok.then_some((cost * 100.0).round() / 100.0) };
+        let mut d = st.store.data.write().await;
+        match d.portfolio_history.last_mut() {
+            Some(l) if l.date == date => *l = snap,
+            _ => d.portfolio_history.push(snap),
+        }
+        let n = d.portfolio_history.len();
+        if n > 3660 {
+            d.portfolio_history.drain(0..n - 3660);
+        }
+        st.store.save(&mut d);
+    }
+}
+
+#[derive(Deserialize)]
+struct CalQ {
+    symbols: String,
+}
+/// Agenda des actions (les cryptos et indices n'ont ni résultats ni dividendes).
+async fn calendar(State(st): State<AppState>, Query(q): Query<CalQ>) -> Json<Value> {
+    let syms: Vec<String> = q
+        .symbols
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 24 && !s.starts_with("BINANCE:") && !s.starts_with('^') && !s.contains('=') && !s.ends_with("-USD") && !s.ends_with("-EUR"))
+        .take(40)
+        .collect();
+    let futs = syms.iter().map(|s| st.market.calendar(s));
+    Json(json!(futures_util::future::join_all(futs).await))
+}
+
 async fn get_note(State(st): State<AppState>, Query(q): Query<SymQ>) -> Json<Value> {
     let d = st.store.data.read().await;
     Json(json!({ "text": d.notes.get(&q.symbol).cloned().unwrap_or_default() }))
@@ -407,7 +543,7 @@ async fn detect_telegram(State(st): State<AppState>) -> ApiResult {
     }
     let chat = v["result"]
         .as_array()
-        .and_then(|r| r.iter().rev().find_map(|u| u["message"]["chat"].as_object().cloned()))
+        .and_then(|r| r.iter().rev().find_map(|u| u["message"]["chat"].as_object().filter(|c| c.get("type").and_then(|t| t.as_str()) == Some("private")).cloned()))
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "aucun message reçu : envoyez /start à votre bot puis réessayez"))?;
     let id = chat.get("id").map(|i| i.to_string()).unwrap_or_default();
     let name = chat.get("first_name").and_then(|n| n.as_str()).unwrap_or("").to_string();
@@ -443,6 +579,11 @@ async fn send_telegram(st: &AppState, text: &str) -> Result<(), String> {
 }
 
 // -------------------------------------------------------------------- surveillance des alarmes
+/// Échappe le texte inséré dans un message Telegram en HTML (ex. « Procter & Gamble »).
+fn html(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 pub fn fmt_price(p: f64) -> String {
     let dec = if p >= 1000.0 { 0 } else if p >= 1.0 { 2 } else { 6 };
     let s = format!("{p:.dec$}");
@@ -516,15 +657,16 @@ async fn alarm_loop(st: AppState) {
         let mut grouped: HashMap<String, Vec<String>> = HashMap::new();
         for (a, p, cur, chg) in fired {
             let c = cur_symbol(&cur);
-            let note = a.note.as_deref().map(|n| format!("\n📝 {n}")).unwrap_or_default();
+            let note = a.note.as_deref().map(|n| format!("\n📝 {}", html(n))).unwrap_or_default();
+            let name = html(&a.name);
             let msg = if a.kind == "pct" {
                 let arrow = if chg >= 0.0 { "📈" } else { "📉" };
                 if en {
-                    format!("🔔 <b>{}</b> {arrow} moved <b>{:+.2}%</b> (threshold ±{}%)\nCurrent price: {} {c}{note}", a.name, chg, a.pct.unwrap_or(0.0), fmt_price(p))
+                    format!("🔔 <b>{}</b> {arrow} moved <b>{:+.2}%</b> (threshold ±{}%)\nCurrent price: {} {c}{note}", name, chg, a.pct.unwrap_or(0.0), fmt_price(p))
                 } else {
                     format!(
                         "🔔 <b>{}</b> {arrow} bouge de <b>{:+.2} %</b> (seuil ±{} %)\nPrix actuel : {} {c}{note}",
-                        a.name, chg, a.pct.unwrap_or(0.0), fmt_price(p)
+                        name, chg, a.pct.unwrap_or(0.0), fmt_price(p)
                     )
                 }
             } else {
@@ -535,7 +677,7 @@ async fn alarm_loop(st: AppState) {
                     (false, false) => "📉 est passé sous",
                 };
                 let label = if en { "Current price:" } else { "Prix actuel :" };
-                format!("🔔 <b>{}</b> {verb} <b>{} {c}</b>\n{label} {} {c}{note}", a.name, fmt_price(a.price), fmt_price(p))
+                format!("🔔 <b>{}</b> {verb} <b>{} {c}</b>\n{label} {} {c}{note}", name, fmt_price(a.price), fmt_price(p))
             };
             println!("[alarme] {} {} {}", a.symbol, a.direction, a.price);
             grouped.entry(a.symbol.clone()).or_default().push(msg);
@@ -552,7 +694,17 @@ async fn alarm_loop(st: AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::fmt_price;
+    use super::{fmt_price, html, same, weak_code};
+    #[test]
+    fn securite() {
+        assert!(same(b"abc123", b"abc123"));
+        assert!(!same(b"abc123", b"abc124"));
+        assert!(!same(b"abc", b"abc123"));
+        assert!(!same(b"", b"x"));
+        assert!(weak_code("change-moi") && weak_code("") && !weak_code("1234"));
+        assert!(!weak_code("k7vq2mxd9p"));
+        assert_eq!(html("Procter & Gamble <b>"), "Procter &amp; Gamble &lt;b&gt;");
+    }
     #[test]
     fn prix() {
         assert_eq!(fmt_price(98450.7), "98 451");

@@ -13,22 +13,7 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="app.css">
-<script>
-// thème et langue appliqués avant l'affichage (évite un flash de couleurs)
-(function () { try {
-  var r = document.documentElement, g = function (k) { var v = localStorage.getItem('vigie_' + k); return v ? JSON.parse(v) : null; };
-  var t = g('theme') || { mode: 'dark' };
-  var lum = function (h) { var n = parseInt(h.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
-  if (t.mode === 'light') r.dataset.theme = 'light';
-  if (t.mode === 'custom' && t.custom) {
-    if (lum(t.custom.bg) > 0.5) r.dataset.theme = 'light';
-    ['bg', 'panel', 'text', 'accent', 'up', 'down'].forEach(function (k) { if (t.custom[k]) r.style.setProperty('--' + k, t.custom[k]); });
-    r.style.setProperty('--on-accent', lum(t.custom.accent) > 0.55 ? '#1a1405' : '#ffffff');
-  }
-  var l = g('lang') || ((navigator.language || 'fr').slice(0, 2) === 'fr' ? 'fr' : 'en');
-  r.lang = l;
-} catch (e) {} })();
-</script>
+<script src="theme-boot.js"></script>
 </head>
 <body>
 
@@ -104,8 +89,18 @@
       </section>
       <section id="portPanel" class="panel" hidden>
         <div id="portSummary" class="port-sum"></div>
+        <div id="portHist" class="port-hist" hidden>
+          <div class="ph-bar">
+            <div class="seg small-seg" id="phMode"><button data-pm="real">Réel</button><button data-pm="sim">Simulation</button></div>
+            <div class="seg small-seg" id="phPer"><button data-pp="30">1M</button><button data-pp="90">3M</button><button data-pp="365">1A</button><button data-pp="0">Tout</button></div>
+          </div>
+          <div id="portChart"></div>
+          <p id="portHistNote" class="small dim ph-note"></p>
+        </div>
         <div class="panel-head single"><button id="addPosBtn" class="btn tiny wide">＋ Ajouter une position</button></div>
         <ul id="portList" class="list"></ul>
+        <div class="a-section">Agenda des actions suivies</div>
+        <ul id="agendaList" class="list"></ul>
       </section>
       <section id="notesPanel" class="panel" hidden>
         <div class="notes-head"><span id="notesSym"></span><span id="notesStatus" class="dim small"></span></div>

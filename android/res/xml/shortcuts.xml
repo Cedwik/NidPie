@@ -6,8 +6,8 @@
         android:icon="@mipmap/ic_launcher"
         android:shortcutShortLabel="@string/shortcut_setup">
         <intent
-            android:action="android.intent.action.VIEW"
+            android:action="com.cedwik.vigie.SETUP"
             android:targetPackage="com.cedwik.vigie"
-            android:targetClass="com.cedwik.vigie.SetupActivity" />
+            android:targetClass="com.cedwik.vigie.MainActivity" />
     </shortcut>
 </shortcuts>

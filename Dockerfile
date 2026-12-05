@@ -19,7 +19,8 @@ RUN mkdir -p /out && (cargo build --release --target x86_64-pc-windows-gnu > /ou
 
 # ---------------------------------------------------------------- 3) image finale
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 --home /app --shell /usr/sbin/nologin vigie
 WORKDIR /app
 COPY --from=server /src/target/release/vigie-server /app/vigie-server
 COPY web/ /app/web/
@@ -27,4 +28,5 @@ COPY --from=winbar /out/ /app/downloads/
 ENV VIGIE_DATA=/data VIGIE_WEB=/app/web VIGIE_DOWNLOADS=/app/downloads VIGIE_PORT=8420
 VOLUME /data
 EXPOSE 8420
-CMD ["/app/vigie-server"]
+# le serveur tourne sans les droits root ; /data est d'abord remis à son nom (anciennes installations)
+CMD ["/bin/sh", "-c", "mkdir -p /data && chown -R vigie:vigie /data && exec setpriv --reuid=vigie --regid=vigie --init-groups --no-new-privs /app/vigie-server"]

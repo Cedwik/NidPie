@@ -71,5 +71,5 @@ x-casaos:
     fr_fr: Plateforme perso de suivi des marchés, mise à jour automatiquement depuis GitHub.
   tips:
     before_install:
-      en_us: Change VIGIE_CODE to your own access code.
-      fr_fr: Remplacez VIGIE_CODE (change-moi) par votre propre code d'accès.
+      en_us: Change VIGIE_CODE to your own access code (8 characters or more). Otherwise a random code is generated and shown in the container logs.
+      fr_fr: Remplacez VIGIE_CODE (change-moi) par votre propre code d'accès (8 caractères ou plus). Sinon, un code aléatoire est généré et affiché dans les journaux du conteneur.

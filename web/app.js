@@ -69,6 +69,7 @@ function applyChartTheme() {
   volSeries.setData(volData());
   minis.forEach((m) => { m.chart.applyOptions(chartOpts()); m.series.applyOptions(candleOpts()); });
   buildIndicators(); scheduleDraw();
+  if (phChart) { phChart.remove(); phChart = null; if (!$('#portHist').hidden) renderPortHistory(); }
   document.querySelector('meta[name=theme-color]').setAttribute('content', T.bg);
 }
 
@@ -550,13 +551,16 @@ function baseOf(sym) {
   if (sym.startsWith('BINANCE:')) { const p = sym.slice(8); return p.replace(QUOTES_RE, '') || p; }
   return sym.replace(/^\^/, '').split(/[-.=]/)[0];
 }
+// logo introuvable : on laisse les initiales (gestionnaire global, la politique de sécurité interdit onerror="…")
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('logo')) e.target.remove(); }, true);
 function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 function logoHtml(sym, cls = '') {
   const b = baseOf(sym);
-  return `<span class="logo ${cls}" style="--h:${hue(b)}" data-l="${esc(b.slice(0, 1))}"><img src="api/logo?symbol=${encodeURIComponent(sym)}" alt="" loading="lazy" onerror="this.remove()"></span>`;
+  return `<span class="logo ${cls}" style="--h:${hue(b)}" data-l="${esc(b.slice(0, 1))}"><img src="api/logo?symbol=${encodeURIComponent(sym)}" alt="" loading="lazy"></span>`;
 }
 function flagSvg(color) {
-  return `<svg class="flag" viewBox="0 0 12 14" style="color:${FLAGS[color] || color}"><path d="M2 1v12" stroke="currentColor" stroke-width="1.6"/><path d="M2.8 1.5h7.4L8.4 4.6l1.8 3.1H2.8z" fill="currentColor"/></svg>`;
+  if (!FLAGS[color]) return '';   // seules les couleurs connues (rien d'autre n'entre dans l'attribut style)
+  return `<svg class="flag" viewBox="0 0 12 14" style="color:${FLAGS[color]}"><path d="M2 1v12" stroke="currentColor" stroke-width="1.6"/><path d="M2.8 1.5h7.4L8.4 4.6l1.8 3.1H2.8z" fill="currentColor"/></svg>`;
 }
 
 async function loadWatch() {
@@ -967,7 +971,7 @@ function showTab(t) {
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   $('#watchPanel').hidden = t !== 'watch'; $('#alarmsPanel').hidden = t !== 'alarms';
   $('#portPanel').hidden = t !== 'port'; $('#notesPanel').hidden = t !== 'notes';
-  if (t === 'port') renderPortfolio();
+  if (t === 'port') { renderPortfolio(); loadPortHistory(); loadAgenda(); }
 }
 function setView(v) {
   if (v === 'settings') { openSettings(); return; }
@@ -1166,7 +1170,7 @@ $('#notesBtn').addEventListener('click', () => { if (mobile()) setView('notes');
 // ============================================================ portefeuille
 S.positions = [];
 async function loadPortfolio() { try { S.positions = await api('/portfolio'); } catch { S.positions = []; } renderPortfolio(); }
-function savePortfolio() { api('/portfolio', { method: 'PUT', body: S.positions }).catch((e) => toast('⚠ ' + esc(e.message))); renderPortfolio(); }
+function savePortfolio() { api('/portfolio', { method: 'PUT', body: S.positions }).catch((e) => toast('⚠ ' + esc(e.message))); renderPortfolio(); phSimCache = null; loadPortHistory(); }
 function toEur(v, cur) {
   if (cur === 'EUR') return v;
   const fx = S.quotes['EURUSD=X']?.price;
@@ -1206,7 +1210,7 @@ function renderPortfolio() {
       ${logoHtml(p.symbol)}
       <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}</div><div class="w-name">${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
       <div class="right"><div class="w-price">${value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
-      <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? (vEur / total * 100).toFixed(1) + ' % du total' : '') : `${pnl >= 0 ? '+' : ''}${fmt(pnl, 2)} (${fmtPct(pnlPct)})`}</div></div>
+      <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? fmt(vEur / total * 100, 1) + ' % du total' : '') : `${pnl >= 0 ? '+' : ''}${fmt(pnl, 2)} (${fmtPct(pnlPct)})`}</div></div>
     </li>`).join('');
 }
 const posDlg = $('#posDlg'); let posEdit = -1;
@@ -1238,6 +1242,115 @@ $('#posDel').addEventListener('click', () => {
   if (posEdit < 0 || !confirm('Supprimer cette position ?')) return;
   S.positions.splice(posEdit, 1); posDlg.close(); savePortfolio();
 });
+
+// ============================================================ historique du portefeuille
+let phChart = null, phSeries = null;
+S.phMode = store.get('ph_mode', null); S.phPer = store.get('ph_per', 365);
+let phReal = [], phSimCache = null;
+const dayKey = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+const dayTime = (k) => Math.floor(Date.parse(k + 'T00:00:00Z') / 1000);
+async function loadPortHistory() {
+  if (!S.positions.length) { $('#portHist').hidden = true; return; }
+  $('#portHist').hidden = false;
+  try { phReal = await api('/portfolio/history'); } catch { phReal = []; }
+  if (!S.phMode) S.phMode = phReal.length >= 2 ? 'real' : 'sim';
+  renderPortHistory();
+}
+// valeur passée du portefeuille actuel (mêmes quantités), à partir des cours journaliers
+async function simulate() {
+  const key = JSON.stringify(S.positions.map((p) => [p.symbol, p.qty]));
+  if (phSimCache && phSimCache.key === key && Date.now() - phSimCache.at < 3600e3) return phSimCache.data;
+  const syms = [...new Set(S.positions.map((p) => p.symbol))];
+  const series = {};
+  await Promise.all([...syms, 'EURUSD=X'].map(async (sym) => {
+    try { const c = await api(`/candles?symbol=${encodeURIComponent(sym)}&tf=1d`); series[sym] = { cur: c.currency, m: new Map(c.candles.map((k) => [dayKey(k.time), k.close])) }; } catch {}
+  }));
+  const days = [...new Set(Object.entries(series).filter(([k]) => k !== 'EURUSD=X').flatMap(([, v]) => [...v.m.keys()]))].sort();
+  const last = {}; let fx = null; const out = [];
+  for (const d of days) {
+    for (const sym of syms) { const v = series[sym]?.m.get(d); if (v != null) last[sym] = v; }
+    const f = series['EURUSD=X']?.m.get(d); if (f) fx = f;
+    let total = 0, ok = true;
+    for (const p of S.positions) {
+      const px = last[p.symbol], cur = series[p.symbol]?.cur;
+      if (px == null) { ok = false; break; }
+      const v = p.qty * px;
+      if (cur === 'EUR') total += v; else if (cur === 'USD' && fx) total += v / fx; else { ok = false; break; }
+    }
+    if (ok) out.push({ time: dayTime(d), value: Math.round(total * 100) / 100 });
+  }
+  phSimCache = { key, at: Date.now(), data: out };
+  return out;
+}
+async function renderPortHistory() {
+  $$('#phMode button').forEach((b) => b.classList.toggle('active', b.dataset.pm === S.phMode));
+  $$('#phPer button').forEach((b) => b.classList.toggle('active', +b.dataset.pp === S.phPer));
+  if (!phChart) {
+    phChart = LWC.createChart($('#portChart'), {
+      autoSize: true, ...chartOpts(),
+      layout: { background: { type: 'solid', color: T.panel }, textColor: T.dim, fontSize: 10, attributionLogo: false },
+      grid: { vertLines: { visible: false }, horzLines: { color: T.sep } },
+      rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
+      handleScroll: false, handleScale: false, localization: { locale: LOC, priceFormatter: (p) => fmt(p, 0) + ' €' },
+    });
+    phSeries = phChart.addSeries(LWC.AreaSeries, { lineColor: T.accent, topColor: alpha(T.accent, 0.3), bottomColor: alpha(T.accent, 0.02), lineWidth: 2, priceLineVisible: false });
+  }
+  let data;
+  if (S.phMode === 'real') data = phReal.map((x) => ({ time: dayTime(x.date), value: x.value }));
+  else { $('#portHistNote').textContent = t('Calcul…'); data = await simulate(); }
+  if (S.phPer) { const from = Date.now() / 1000 - S.phPer * 86400; data = data.filter((x) => x.time >= from); }
+  phSeries.setData(data);
+  phChart.timeScale().fitContent();
+  let note = '';
+  if (data.length >= 2) {
+    const a = data[0].value, b = data[data.length - 1].value;
+    note = t('Sur la période : {0} €', `${b - a >= 0 ? '+' : ''}${fmt(b - a, 2)}`) + ` (${fmtPct((b / a - 1) * 100)})`;
+  }
+  if (S.phMode === 'real' && phReal.length < 2) note = t("L'historique réel se remplit d'un point par jour. En attendant, la simulation montre ce qu'aurait valu votre portefeuille actuel.");
+  else if (S.phMode === 'sim') note += (note ? ' · ' : '') + t('Simulation avec vos quantités actuelles.');
+  $('#portHistNote').textContent = note;
+}
+$('#phMode').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (b) { S.phMode = b.dataset.pm; store.set('ph_mode', S.phMode); renderPortHistory(); } });
+$('#phPer').addEventListener('click', (e) => { const b = e.target.closest('[data-pp]'); if (b) { S.phPer = +b.dataset.pp; store.set('ph_per', S.phPer); renderPortHistory(); } });
+
+// ============================================================ agenda : résultats et dividendes
+let agenda = { at: 0, key: '', data: [] };
+const isStock = (s) => !s.startsWith('BINANCE:') && !s.startsWith('^') && !s.includes('=') && !/-(USD|EUR)$/.test(s);
+async function loadAgenda(force) {
+  const syms = [...new Set([...S.watch.map((w) => w.symbol), ...S.positions.map((p) => p.symbol)])].filter(isStock);
+  const key = syms.join(',');
+  if (!force && agenda.key === key && Date.now() - agenda.at < 3600e3) return renderAgenda();
+  if (!syms.length) { agenda = { at: Date.now(), key, data: [] }; return renderAgenda(); }
+  $('#agendaList').innerHTML = `<li class="empty">${esc(t('Chargement…'))}</li>`;
+  try { agenda = { at: Date.now(), key, data: await api('/calendar?symbols=' + encodeURIComponent(key)) }; } catch { agenda.data = []; }
+  renderAgenda();
+}
+function renderAgenda() {
+  const ul = $('#agendaList');
+  const today = Date.now() / 1000 - 86400;
+  const ev = [];
+  for (const c of agenda.data) {
+    const cur = curSym(c.currency);
+    const lastDiv = c.last_dividends?.[0]?.[1];
+    if (c.earnings && c.earnings >= today) ev.push({ t: c.earnings, sym: c.symbol, kind: 'earn', txt: t('Résultats') + (c.earnings_estimate != null ? ' · ' + t('BPA attendu {0}', fmt(c.earnings_estimate, 2) + ' ' + cur) : '') });
+    if (c.ex_dividend && c.ex_dividend >= today) ev.push({ t: c.ex_dividend, sym: c.symbol, kind: 'div', txt: t('Détachement du dividende') + (lastDiv ? ' · ' + fmt(lastDiv, 2) + ' ' + cur : '') });
+    if (c.dividend_date && c.dividend_date >= today) ev.push({ t: c.dividend_date, sym: c.symbol, kind: 'pay', txt: t('Versement du dividende') });
+  }
+  ev.sort((a, b) => a.t - b.t);
+  const rel = (ts) => { const d = Math.round((ts - Date.now() / 1000) / 86400); return d <= 0 ? t("aujourd'hui") : d === 1 ? t('demain') : t('dans {0} j', d); };
+  const icon = { earn: '📊', div: '💶', pay: '💰' };
+  let html = ev.slice(0, 20).map((e) => `<li class="ag-item ${e.kind}" data-sym="${esc(e.sym)}">
+      <div class="ag-date"><b>${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</b><span>${esc(rel(e.t))}</span></div>
+      <div class="w-txt"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}</div><div class="w-name">${icon[e.kind]} ${esc(e.txt)}</div></div></li>`).join('');
+  const divs = agenda.data.filter((c) => c.dividend_rate);
+  if (divs.length) {
+    html += `<li class="a-section">${esc(t('Dividendes annuels'))}</li>` + divs.map((c) => `<li class="ag-item" data-sym="${esc(c.symbol)}">
+      <div class="w-txt"><div class="w-sym">${logoHtml(c.symbol, 'sm')} ${esc(shortSym(c.symbol))}</div></div>
+      <div class="right small">${fmt(c.dividend_rate, 2)} ${esc(curSym(c.currency))} ${esc(t('/ an'))}${c.dividend_yield != null ? `<br><span class="up">${esc(t('rendement'))} ${fmt(c.dividend_yield, 2)} %</span>` : ''}</div></li>`).join('');
+  }
+  ul.innerHTML = html || `<li class="empty">${esc(t('Aucun évènement à venir pour les actions de votre liste.'))}<br>${esc(t('Les cryptos et les indices n\'ont ni résultats ni dividendes.'))}</li>`;
+}
+$('#agendaList').addEventListener('click', (e) => { const li = e.target.closest('[data-sym]'); if (li) { loadSymbol(li.dataset.sym); if (mobile()) setView('chart'); } });
 
 // ============================================================ tri de la liste
 const SORTS = { manual: 'Ordre manuel', chg_desc: 'Variation ↓ (meilleures d\'abord)', chg_asc: 'Variation ↑ (pires d\'abord)', name: 'Nom (A → Z)', price: 'Prix ↓' };

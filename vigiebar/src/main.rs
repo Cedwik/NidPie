@@ -383,10 +383,15 @@ fn tray_image(change: Option<f64>) -> tray_icon::Icon {
 }
 
 fn open_url(url: &str) {
+    // seulement une vraie adresse web, sans caractères interprétables par Windows
+    if !(url.starts_with("http://") || url.starts_with("https://")) || url.chars().any(|c| c.is_whitespace() || "\"^&|<>%`".contains(c)) {
+        return;
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).creation_flags(0x0800_0000).spawn();
+        // rundll32 ouvre le navigateur par défaut sans passer par cmd.exe (aucune interprétation de commande)
+        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000).spawn();
     }
     #[cfg(not(windows))]
     {

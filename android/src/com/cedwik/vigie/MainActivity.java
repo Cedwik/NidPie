@@ -28,7 +28,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (!Api.configured(this)) {
+        // raccourci « Connexion » (l'écran de connexion n'est pas ouvert aux autres applis)
+        if (!Api.configured(this) || "com.cedwik.vigie.SETUP".equals(getIntent().getAction())) {
             startActivity(new Intent(this, SetupActivity.class));
             finish();
             return;
@@ -43,14 +44,15 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         web.setBackgroundColor(getColor(R.color.bg));
         web.setWebChromeClient(new WebChromeClient());   // nécessaire pour confirm() / prompt() du site
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
-                if (base != null && u.toString().startsWith(base)) return false;
+                if (base != null && sameOrigin(u, Uri.parse(base))) return false;
                 // liens externes (GitHub…) : navigateur du téléphone
                 startActivity(new Intent(Intent.ACTION_VIEW, u));
                 return true;
@@ -71,6 +73,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if ("com.cedwik.vigie.SETUP".equals(i.getAction())) {
+            startActivity(new Intent(this, SetupActivity.class));
+            return;
+        }
         String sym = symbolOf(i);
         if (sym != null && base != null) {
             // appui sur une ligne du widget : ouvrir ce symbole
@@ -82,6 +88,17 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         WidgetProvider.refreshAll(this);
+    }
+
+    /** Même schéma, même hôte et même port que le serveur. */
+    private static boolean sameOrigin(Uri a, Uri b) {
+        return a.getScheme() != null && a.getScheme().equals(b.getScheme())
+                && a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost())
+                && port(a) == port(b);
+    }
+
+    private static int port(Uri u) {
+        return u.getPort() != -1 ? u.getPort() : "https".equals(u.getScheme()) ? 443 : 80;
     }
 
     private static String symbolOf(Intent i) { return i == null ? null : i.getStringExtra(EXTRA_SYMBOL); }

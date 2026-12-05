@@ -104,6 +104,15 @@ Téléchargez **Vigie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Rel
 - ⚙ Réglages → **Apparence** : Sombre, Clair ou Personnalisé (choix de 6 couleurs). Le thème est enregistré sur chaque appareil.
 - ⚙ Réglages → **Langue** : français ou anglais. VigieBar et les messages Telegram suivent la langue choisie sur le site. L'appli Android suit la langue du téléphone.
 
+## Portefeuille : historique et agenda
+
+- **Historique** : un graphique de la valeur totale. « Réel » se remplit d'un point par jour, enregistré par le serveur. « Simulation » montre ce qu'aurait valu votre portefeuille actuel dans le passé. Périodes : 1M, 3M, 1A ou Tout.
+- **Agenda des actions suivies** : prochaines publications de résultats (avec le bénéfice par action attendu), dates de détachement et de versement des dividendes, dividende annuel et rendement. Un appui sur une ligne ouvre l'action.
+
+## Sécurité
+
+Voir [SECURITE.md](SECURITE.md). En bref : n'ouvrez pas le port 8420 sur votre box (utilisez Tailscale), choisissez un code d'au moins 8 caractères, et protégez votre compte GitHub par la double authentification.
+
 ## Raccourcis du site (ordinateur)
 
 - `/` ou `Ctrl+K` : rechercher un symbole

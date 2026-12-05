@@ -348,3 +348,17 @@ select:focus { border-color: var(--accent); }
 .tc { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; }
 .tc input { width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 #langSel { min-width: 180px; }
+
+/* historique du portefeuille & agenda */
+.port-hist { padding: 8px 12px 4px; border-bottom: 1px solid var(--line); }
+.ph-bar { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.small-seg button { padding: 3px 8px; font-size: 11px; }
+#portChart { height: 150px; position: relative; }
+.ph-note { margin: 6px 0 4px; }
+.ag-item { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--sep); cursor: pointer; }
+.ag-item:hover { background: var(--panel2); }
+.ag-item:not(:has(.ag-date)) { grid-template-columns: 1fr auto; }
+.ag-date { display: flex; flex-direction: column; line-height: 1.25; font-size: 12px; }
+.ag-date span { color: var(--dim); font-size: 10.5px; }
+.ag-item.earn .ag-date b { color: var(--blue); }
+.ag-item.div .ag-date b, .ag-item.pay .ag-date b { color: var(--up); }

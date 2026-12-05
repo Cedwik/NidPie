@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compile Vigie.apk avec les outils du SDK Android (sans Gradle).
-# Variables : ANDROID_HOME, VERSION_CODE, VERSION_NAME, KS_PASS (facultatives)
+# Variables : ANDROID_HOME, VERSION_CODE, VERSION_NAME (facultatives)
+#             KS_FILE (clé de signature, par défaut vigie.keystore) et KS_PASS (obligatoire)
 set -euo pipefail
 cd "$(dirname "$0")"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -20,7 +21,10 @@ javac --release 8 -encoding UTF-8 -Xlint:-options -classpath "$JAR" \
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output build/dex $(find build/obj -name '*.class')
 (cd build/dex && zip -q ../unsigned.apk classes.dex)
 "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
-"$BT/apksigner" sign --ks vigie.keystore --ks-key-alias vigie --ks-pass "pass:${KS_PASS:-vigie-android}" \
+: "${KS_PASS:?KS_PASS manquant : le secret ANDROID_KEYSTORE_PASS n'est pas configuré}"
+KS="${KS_FILE:-vigie.keystore}"
+[ -s "$KS" ] || { echo "Clé de signature introuvable ($KS) : le secret ANDROID_KEYSTORE_B64 n'est pas configuré" >&2; exit 1; }
+"$BT/apksigner" sign --ks "$KS" --ks-key-alias vigie --ks-pass env:KS_PASS \
   --out build/Vigie.apk build/aligned.apk
 "$BT/apksigner" verify build/Vigie.apk
 ls -l build/Vigie.apk

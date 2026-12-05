@@ -65,6 +65,15 @@ pub struct Position {
     pub note: String,
 }
 
+/// Valeur du portefeuille un jour donné (en euros).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Snapshot {
+    pub date: String,
+    pub value: f64,
+    #[serde(default)]
+    pub cost: Option<f64>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Telegram {
     /// langue des messages et des applis ("fr" ou "en")
@@ -89,6 +98,8 @@ pub struct Data {
     pub drawings: HashMap<String, serde_json::Value>,
     #[serde(default)]
     pub positions: Vec<Position>,
+    #[serde(default)]
+    pub portfolio_history: Vec<Snapshot>,
     /// Notes par symbole
     #[serde(default)]
     pub notes: HashMap<String, String>,
@@ -121,6 +132,7 @@ impl Default for Data {
             alarms: vec![],
             drawings: HashMap::new(),
             positions: vec![],
+            portfolio_history: vec![],
             notes: HashMap::new(),
             telegram: Telegram::default(),
             access_code: String::new(),

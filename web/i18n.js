@@ -50,6 +50,12 @@ const EN = {
   "Prix moyen d'achat (facultatif, pour calculer le gain)": 'Average buy price (optional, to compute the gain)', 'ex : 62 000': 'e.g. 62,000', 'ex : sur le Ledger': 'e.g. on the Ledger',
   'Enregistrer': 'Save', 'Quantité invalide': 'Invalid quantity', 'Supprimer cette position ?': 'Delete this position?', "sur les positions avec prix d'achat": 'on positions with a buy price',
   '(+ positions sans cours)': '(+ positions without a price)', '(en attente)': '(pending)',
+  'BPA attendu {0}': 'expected EPS {0}', 'dans {0} j': 'in {0} d', 'Sur la période : {0} €': 'Over the period: {0} €',
+  'Réel': 'Actual', 'Simulation': 'Simulation', 'Tout': 'All', '1A': '1Y', 'Calcul…': 'Computing…', 'Simulation avec vos quantités actuelles.': 'Simulated with your current quantities.',
+  "L'historique réel se remplit d'un point par jour. En attendant, la simulation montre ce qu'aurait valu votre portefeuille actuel.": 'The actual history fills in one point per day. Meanwhile, the simulation shows what your current portfolio would have been worth.',
+  'Agenda des actions suivies': 'Calendar of followed stocks', 'Résultats': 'Earnings', 'Détachement du dividende': 'Ex-dividend date', 'Versement du dividende': 'Dividend payment',
+  "aujourd'hui": 'today', 'demain': 'tomorrow', 'Dividendes annuels': 'Annual dividends', '/ an': '/ year', 'rendement': 'yield',
+  'Aucun évènement à venir pour les actions de votre liste.': 'No upcoming events for the stocks in your list.', "Les cryptos et les indices n'ont ni résultats ni dividendes.": 'Crypto and indices have no earnings or dividends.',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
   'Enregistré ✓': 'Saved ✓', '⚠ non enregistré': '⚠ not saved',
@@ -109,6 +115,9 @@ const EN_PATTERNS = [
   [/^✅ Telegram configuré \(bot (.+), conversation (.+)\)$/, '✅ Telegram set up (bot $1, chat $2)'],
   [/^Jeton enregistré \((.+)\)\. Il reste à détecter la conversation\.$/, 'Token saved ($1). You still need to detect the chat.'],
   [/^Màj (.+)$/, 'Updated $1'],
+  [/^Sur la période : (.+) €$/, 'Over the period: $1 €'],
+  [/^BPA attendu (.+)$/, 'expected EPS $1'],
+  [/^dans (\d+) j$/, 'in $1 d'],
 ];
 
 function tr(fr) {

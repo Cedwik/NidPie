@@ -61,7 +61,27 @@ fn tf_seconds(tf: &str) -> i64 {
 
 type Res<T> = Result<T, String>;
 
+/// Agenda d'une action : résultats et dividendes.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Calendar {
+    pub symbol: String,
+    /// prochaine publication de résultats (timestamp)
+    pub earnings: Option<i64>,
+    pub earnings_estimate: Option<f64>,
+    pub ex_dividend: Option<i64>,
+    pub dividend_date: Option<i64>,
+    /// dividende annuel et rendement (en %)
+    pub dividend_rate: Option<f64>,
+    pub dividend_yield: Option<f64>,
+    pub currency: String,
+    /// derniers dividendes versés : (date, montant)
+    pub last_dividends: Vec<(i64, f64)>,
+}
+
 pub struct Market {
+    yahoo: reqwest::Client,
+    crumb: tokio::sync::Mutex<Option<(Instant, String)>>,
+    calendar_cache: Mutex<HashMap<String, (Instant, Calendar)>>,
     http: reqwest::Client,
     mock: bool,
     candles_cache: Mutex<HashMap<String, (Instant, Arc<Candles>)>>,
@@ -80,7 +100,16 @@ impl Market {
             .timeout(Duration::from_secs(12))
             .build()
             .expect("client http");
+        let yahoo = reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+            .cookie_store(true)
+            .timeout(Duration::from_secs(12))
+            .build()
+            .expect("client yahoo");
         Market {
+            yahoo,
+            crumb: tokio::sync::Mutex::new(None),
+            calendar_cache: Mutex::new(HashMap::new()),
             http,
             mock,
             candles_cache: Mutex::new(HashMap::new()),
@@ -122,7 +151,15 @@ impl Market {
             self.yahoo_candles(symbol, tf, before).await?
         };
         let c = Arc::new(c);
-        self.candles_cache.lock().unwrap().insert(key, (Instant::now(), c.clone()));
+        let mut cache = self.candles_cache.lock().unwrap();
+        if cache.len() > 200 {
+            // on oublie les entrées périmées pour ne pas grossir indéfiniment
+            cache.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(3600));
+            if cache.len() > 400 {
+                cache.clear();
+            }
+        }
+        cache.insert(key, (Instant::now(), c.clone()));
         Ok(c)
     }
 
@@ -267,6 +304,9 @@ impl Market {
             }
         }
         let mut cache = self.quotes_cache.lock().unwrap();
+        if cache.len() > 1000 {
+            cache.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(600));
+        }
         for (s, q) in fresh {
             cache.insert(s.clone(), (Instant::now(), q.clone()));
             out.insert(s, q);
@@ -395,9 +435,99 @@ impl Market {
         Ok(p)
     }
 
+    // ------------------------------------------------------------------ agenda (résultats, dividendes)
+    /// Jeton « crumb » de Yahoo, obligatoire pour les données détaillées (renouvelé toutes les 12 h).
+    async fn yahoo_crumb(&self, refresh: bool) -> Res<String> {
+        let mut c = self.crumb.lock().await;
+        if let (false, Some((t, v))) = (refresh, c.as_ref()) {
+            if t.elapsed() < Duration::from_secs(12 * 3600) {
+                return Ok(v.clone());
+            }
+        }
+        let _ = self.yahoo.get("https://fc.yahoo.com").send().await; // dépose le cookie de session
+        let crumb = self
+            .yahoo
+            .get("https://query2.finance.yahoo.com/v1/test/getcrumb")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .text()
+            .await
+            .map_err(|e| e.to_string())?;
+        if crumb.is_empty() || crumb.len() > 64 || crumb.contains('<') {
+            return Err("jeton Yahoo indisponible".into());
+        }
+        *c = Some((Instant::now(), crumb.clone()));
+        Ok(crumb)
+    }
+
+    pub async fn calendar(&self, symbol: &str) -> Calendar {
+        if let Some((t, c)) = self.calendar_cache.lock().unwrap().get(symbol) {
+            if t.elapsed() < Duration::from_secs(6 * 3600) {
+                return c.clone();
+            }
+        }
+        let cal = if self.mock { mock_calendar(symbol) } else { self.yahoo_calendar(symbol).await };
+        self.calendar_cache.lock().unwrap().insert(symbol.to_string(), (Instant::now(), cal.clone()));
+        cal
+    }
+
+    async fn yahoo_calendar(&self, symbol: &str) -> Calendar {
+        let mut cal = Calendar { symbol: symbol.into(), ..Default::default() };
+        // 1) prochaines dates (nécessite le jeton)
+        for attempt in 0..2 {
+            let Ok(crumb) = self.yahoo_crumb(attempt == 1).await else { break };
+            let url = format!(
+                "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{}?modules=calendarEvents,summaryDetail&crumb={}",
+                urlenc(symbol),
+                urlenc(&crumb)
+            );
+            let Ok(r) = self.yahoo.get(&url).send().await else { break };
+            if r.status().as_u16() == 401 {
+                continue; // jeton expiré : on en redemande un
+            }
+            let Ok(v) = r.json::<Value>().await else { break };
+            let res = &v["quoteSummary"]["result"][0];
+            let ce = &res["calendarEvents"];
+            let now = chrono::Utc::now().timestamp();
+            cal.earnings = ce["earnings"]["earningsDate"]
+                .as_array()
+                .and_then(|a| a.iter().filter_map(|d| d["raw"].as_i64()).filter(|t| *t >= now - 86400).min());
+            cal.earnings_estimate = ce["earnings"]["earningsAverage"]["raw"].as_f64();
+            cal.ex_dividend = ce["exDividendDate"]["raw"].as_i64();
+            cal.dividend_date = ce["dividendDate"]["raw"].as_i64();
+            let sd = &res["summaryDetail"];
+            cal.dividend_rate = sd["dividendRate"]["raw"].as_f64();
+            cal.dividend_yield = sd["dividendYield"]["raw"].as_f64().map(|y| y * 100.0);
+            cal.currency = sd["currency"].as_str().unwrap_or("").to_string();
+            break;
+        }
+        // 2) dividendes versés (sans jeton)
+        if let Ok(v) = self
+            .get_json(&YAHOO_HOSTS, &format!("/v8/finance/chart/{}?interval=1mo&range=2y&events=div", urlenc(symbol)))
+            .await
+        {
+            let res = &v["chart"]["result"][0];
+            if cal.currency.is_empty() {
+                cal.currency = res["meta"]["currency"].as_str().unwrap_or("").to_string();
+            }
+            if let Some(divs) = res["events"]["dividends"].as_object() {
+                let mut list: Vec<(i64, f64)> = divs.values().filter_map(|d| Some((d["date"].as_i64()?, d["amount"].as_f64()?))).collect();
+                list.sort_by_key(|d| -d.0);
+                list.truncate(8);
+                cal.last_dividends = list;
+            }
+        }
+        cal
+    }
+
     // ------------------------------------------------------------------ logos
     /// Renvoie l'image (PNG/SVG…) du logo d'un symbole, mise en cache sur disque.
     pub async fn logo(&self, symbol: &str, cache_dir: &str) -> Option<(Vec<u8>, String)> {
+        // route sans code : symbole court aux caractères attendus, et cache plafonné
+        if symbol.is_empty() || symbol.len() > 24 || !symbol.chars().all(|c| c.is_ascii_alphanumeric() || ":^.=-_".contains(c)) {
+            return None;
+        }
         let key: String = symbol.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
         let dir = std::path::Path::new(cache_dir).join("logos");
         let _ = std::fs::create_dir_all(&dir);
@@ -413,6 +543,9 @@ impl Market {
             }
         }
         if self.mock {
+            return None;
+        }
+        if std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) > 3000 {
             return None;
         }
         let urls: Vec<String> = if let Some(pair) = symbol.strip_prefix("BINANCE:") {
@@ -596,6 +729,23 @@ fn mock_candles(symbol: &str, tf: &str, before: Option<i64>) -> Candles {
         currency: if symbol.ends_with("EUR") { "EUR".into() } else { "USD".into() },
         tf: tf.into(),
         candles: rev,
+    }
+}
+
+fn mock_calendar(symbol: &str) -> Calendar {
+    let now = chrono::Utc::now().timestamp();
+    let h = seed_of(symbol);
+    let pays = h % 3 != 0;
+    Calendar {
+        symbol: symbol.into(),
+        earnings: Some(now + ((h % 60) as i64 + 2) * 86400),
+        earnings_estimate: Some(((h % 300) as f64) / 100.0),
+        ex_dividend: pays.then(|| now + ((h % 40) as i64 + 5) * 86400),
+        dividend_date: pays.then(|| now + ((h % 40) as i64 + 20) * 86400),
+        dividend_rate: pays.then(|| ((h % 400) as f64) / 100.0 + 0.2),
+        dividend_yield: pays.then(|| ((h % 350) as f64) / 100.0 + 0.3),
+        currency: "USD".into(),
+        last_dividends: if pays { (1..=4).map(|i| (now - i * 91 * 86400, 0.25 + i as f64 * 0.01)).collect() } else { vec![] },
     }
 }
 
