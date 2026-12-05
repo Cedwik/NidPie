@@ -105,7 +105,7 @@ const IN_APP = QP.get('app') === 'android' || store.get('in_app', false);
 if (QP.get('app') === 'android') store.set('in_app', true);
 if (QP.get('code')) { CODE = QP.get('code'); store.set('code', CODE); }
 if (QP.get('symbol')) S.symbol = QP.get('symbol');
-if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(null, '', location.pathname);
+if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(null, '', location.pathname + location.hash);
 if (IN_APP) document.body.classList.add('in-app');
 
 // ============================================================ connexion
@@ -983,6 +983,7 @@ function setView(v) {
   if (v !== 'chart') { document.body.classList.add('view-' + v); showTab(v); }
   $$('#bottomNav button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   if (v === 'chart') scheduleDraw();
+  saveRoute();
 }
 $('#bottomNav').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
 
@@ -1563,11 +1564,32 @@ function newsHtml() {
 
 // ============================================================ accueil (vue d'ensemble)
 const sparks = {};   // symbole -> { at, vals }
+// page affichée gardée dans l'adresse : un rechargement revient au même endroit
+const PAGE_SLUG = { market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda' };
+function saveRoute() {
+  let h = '';
+  if (!$('#home').hidden) h = 'accueil' + (S.homePage ? '/' + PAGE_SLUG[S.homePage] + (S.homePage === 'market' && S.marketFilter !== 'all' ? '-' + S.marketFilter : '') : '');
+  else { const v = (document.body.className.match(/view-(watch|alarms|port|notes|agenda)/) || [])[1]; if (v && mobile()) h = 'vue/' + v; }
+  try { history.replaceState(null, '', location.pathname + (h ? '#' + h : '')); } catch {}
+}
+function restoreRoute() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith('accueil')) {
+    showHome(true);
+    const sub = h.split('/')[1];
+    if (sub) {
+      const [slug, filt] = sub.split('-');
+      const page = Object.keys(PAGE_SLUG).find((k) => PAGE_SLUG[k] === slug);
+      if (page) openDetail(page === 'market' ? 'market:' + (filt || 'all') : page);
+    }
+  } else if (h.startsWith('vue/') && mobile()) setView(h.slice(4));
+}
 function showHome(on = true) {
   if (!on) S.homePage = null;
   $('#home').hidden = !on;
   if (on) { closeMenu(); document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes', 'view-agenda'); renderHome(); loadHomeData(); }
   else scheduleDraw();
+  saveRoute();
 }
 function sparkSvg(vals) {
   if (!vals || vals.length < 2) return '<svg class="spark"></svg>';
@@ -1633,6 +1655,7 @@ function openDetail(page) {
   S.homePage = page;
   $('#home').scrollTop = 0;
   renderHome();
+  saveRoute();
   if (page === 'market') loadSparks(S.watch.slice(0, 40)).then(renderHome);
   if (page === 'port') { loadPortHistory().then(() => { renderHome(); drawPortDetailChart(); }); }
   if (page === 'agenda') loadAgenda(true).then(renderHome);
@@ -1787,7 +1810,7 @@ async function drawPortDetailChart() {
 }
 async function detailAction(a, v) {
   if (a === 'back') return openDetail(null);
-  if (a === 'mf') { S.marketFilter = v; return renderHome(); }
+  if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
   if (a === 'pm') { S.phMode = v; store.set('ph_mode', v); renderHome(); return drawPortDetailChart(); }
   if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
   if (a === 'manage') { showHome(false); return mobile() ? setView('port') : showTab('port'); }
@@ -1895,6 +1918,7 @@ async function start() {
   await loadSymbol(S.symbol, S.tf);
   loadAlarms(); refreshQuotes();
   setLayout(LAYOUT);
+  restoreRoute();
   $('#sortBtn').classList.toggle('on', S.sort !== 'manual');
   matchMedia('(max-width: 860px)').addEventListener('change', () => setLayout(LAYOUT));
   setInterval(refreshQuotes, 10000);
