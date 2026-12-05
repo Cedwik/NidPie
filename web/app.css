@@ -444,7 +444,7 @@ button.h-row:hover { background: var(--panel2); }
 .hd-stats span { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .6px; }
 .hd-stats b { font-size: 17px; }
 .hd-table .hd-row { display: grid; grid-template-columns: minmax(170px, 2fr) 1.2fr 1fr 1fr .8fr; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--sep); font-variant-numeric: tabular-nums; font-size: 13px; }
-.hd-table.port .hd-row { grid-template-columns: minmax(170px, 2fr) .8fr 1fr 1fr 1.3fr 1fr; }
+.hd-table.port .hd-row { grid-template-columns: var(--cols); }
 .hd-table .hd-row > span:not(:first-child) { text-align: right; justify-self: end; white-space: nowrap; }
 .hd-table .hd-row > span:first-child { min-width: 0; }
 .hd-table .hd-row:last-child { border-bottom: 0; }
@@ -480,9 +480,9 @@ button.hd-row:hover { background: var(--panel2); }
 @media (max-width: 860px) {
   .hd-table .hd-row { grid-template-columns: minmax(0, 1.6fr) auto auto; gap: 10px; padding: 10px; }
   .hd-table .hd-row > span:nth-child(2), .hd-table .hd-row > span:nth-child(4) { display: none; }
-  .hd-table.port .hd-row { grid-template-columns: minmax(0, 1.5fr) auto auto; }
-  .hd-table.port .hd-row > span:nth-child(2), .hd-table.port .hd-row > span:nth-child(5), .hd-table.port .hd-row > span:nth-child(6) { display: none; }
-  .hd-table.port .hd-row > span:nth-child(4) { display: block; }
+  .hd-table.port .hd-row { grid-template-columns: var(--mcols); }
+  .hd-table.port .hd-row > span:nth-child(n) { display: block; }
+  .hd-table.port .hd-row > span.m-hide { display: none; }
   .hd-alarm { grid-template-columns: 1fr auto; }
   .hd-alarm .hd-ac { grid-column: 1 / span 2; grid-row: 2; }
   .hd-cols { grid-template-columns: 1fr; }
@@ -517,3 +517,27 @@ button.hd-row:hover { background: var(--panel2); }
 textarea.autogrow { width: 100%; resize: none; overflow-y: auto; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; line-height: 1.45; min-height: 40px; outline: none; word-break: break-word; }
 textarea.autogrow:focus { border-color: var(--accent); }
 #posSymErr:empty { display: none; }
+
+/* colonnes personnalisables du portefeuille */
+.hd-table.port { position: relative; }
+.th-sym { display: flex; align-items: center; gap: 10px; }
+.col-btn { text-transform: none; letter-spacing: 0; font-size: 11px; padding: 2px 8px; }
+.col-btn.active { border-color: var(--accent); color: var(--accent); }
+.th-col { cursor: grab; user-select: none; padding: 2px 4px; border-radius: 4px; }
+.th-col:hover { background: var(--hover); color: var(--text); }
+.th-col.dragging { opacity: .4; }
+.th-col.drop-l { box-shadow: inset 2px 0 0 var(--accent); }
+.th-col.drop-r { box-shadow: inset -2px 0 0 var(--accent); }
+.col-menu { position: absolute; z-index: 20; left: 14px; top: 40px; width: min(330px, calc(100% - 28px)); background: var(--pop); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 14px 40px var(--shadow); padding: 10px; }
+.cm-head { display: flex; flex-direction: column; gap: 3px; padding: 2px 4px 8px; border-bottom: 1px solid var(--sep); margin-bottom: 4px; }
+.cm-row { display: grid; grid-template-columns: 30px 1fr auto auto; gap: 6px; align-items: center; padding: 4px; border-radius: 6px; }
+.cm-row:hover { background: var(--hover); }
+.cm-row.off .cm-name { color: var(--dim); }
+.cm-check { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--accent); font-weight: 700; display: flex; align-items: center; justify-content: center; line-height: 1; cursor: pointer; padding: 0; }
+.cm-check[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); }
+.cm-foot { display: flex; justify-content: space-between; padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--sep); }
+@media (max-width: 760px) { .col-btn { padding: 4px 8px; } .cm-row .btn.tiny { min-width: 36px; min-height: 32px; } }
+.hd-table.port { overflow: visible; }
+.hd-table.port .hd-th { border-radius: 10px 10px 0 0; }
+.cm-mob { display: none; }
+@media (max-width: 760px) { .cm-mob { display: block; color: var(--accent); } }

@@ -1815,15 +1815,26 @@ function renderDetail() {
       </div>`;
     const seg = `<div class="seg small-seg" id="hpMode"><button data-hact="pm" data-v="real" class="${S.phMode === 'real' ? 'active' : ''}">${esc(t('Réel'))}</button><button data-hact="pm" data-v="sim" class="${S.phMode === 'sim' ? 'active' : ''}">${esc(t('Simulation'))}</button></div>
       <div class="seg small-seg">${[[30, '1M'], [90, '3M'], [365, '1A'], [0, 'Tout']].map(([v, l]) => `<button data-hact="pp" data-v="${v}" class="${S.phPer === v ? 'active' : ''}">${esc(t(l))}</button>`).join('')}</div>`;
-    const table = `<div class="h-box hd-table port">
-        <div class="hd-row hd-th"><span>${esc(t('Symbole'))}</span><span>${esc(t('Quantité'))}</span><span>${esc(t('Valeur'))}</span><span>${esc(t("Aujourd'hui"))}</span><span>${esc(t('Gain'))}</span><span>${esc(t('Part'))}</span></div>
+    const cols = portCols();
+    const vis = cols.filter((c) => c.on);
+    const tpl = (list) => 'minmax(170px, 2fr) ' + list.map((c) => PORT_COLS[c.id].w).join(' ');
+    const mtpl = 'minmax(0, 1.5fr) ' + vis.slice(0, 2).map(() => 'auto').join(' ');
+    const cell = (c, j, html, cls = '') => `<span class="${cls}${j >= 2 ? ' m-hide' : ''}">${html}</span>`;
+    const menu = S.colMenu ? `<div class="col-menu" role="dialog" aria-label="${esc(t('Colonnes'))}">
+        <div class="cm-head"><b>${esc(t('Colonnes'))}</b><span class="small dim">${esc(t('Cochez, puis montez ou descendez. Sur ordinateur, vous pouvez aussi glisser les titres.'))}</span><span class="small cm-mob">${esc(t('Sur téléphone, les 2 premières colonnes cochées sont affichées.'))}</span></div>
+        ${cols.map((c, k) => `<div class="cm-row ${c.on ? '' : 'off'}">
+          <button class="cm-check" data-hact="colon" data-v="${c.id}" aria-pressed="${c.on}">${c.on ? '✓' : ''}</button>
+          <span class="cm-name">${esc(t(PORT_COLS[c.id].label))}</span>
+          <button class="btn tiny" data-hact="colup" data-v="${c.id}" ${k ? '' : 'disabled'} title="${esc(t('Monter'))}">↑</button>
+          <button class="btn tiny" data-hact="coldown" data-v="${c.id}" ${k < cols.length - 1 ? '' : 'disabled'} title="${esc(t('Descendre'))}">↓</button></div>`).join('')}
+        <div class="cm-foot"><button class="btn tiny" data-hact="colreset">${esc(t('Par défaut'))}</button><button class="btn tiny primary" data-hact="colmenu">${esc(t('Terminé'))}</button></div>
+      </div>` : '';
+    const table = `<div class="h-box hd-table port" style="--cols:${tpl(vis)};--mcols:${mtpl}">
+        <div class="hd-row hd-th"><span class="th-sym">${esc(t('Symbole'))}<button class="btn tiny col-btn ${S.colMenu ? 'active' : ''}" data-hact="colmenu" title="${esc(t('Choisir et ranger les colonnes'))}">⚙ ${esc(t('Colonnes'))}</button></span>${vis.map((c, j) => `<span class="th-col${j >= 2 ? ' m-hide' : ''}" draggable="true" data-col="${c.id}" title="${esc(t('Glisser pour déplacer'))}">${esc(t(PORT_COLS[c.id].label))}</span>`).join('')}</div>
+        ${menu}
         ${rows.map((r, i) => `<div class="hd-row" data-sym="${esc(r.pos.symbol)}" role="button" tabindex="0">
-          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b><small${r.pos.note ? ` title="${esc(r.pos.note)}"` : ''}>${r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…'}${r.pos.note ? ' · ' + esc(r.pos.note) : ''}</small></span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
-          <span>${fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0)}</span>
-          <span>${r.v != null ? fmt(r.v, 2) + ' €' : '…'}</span>
-          <span class="${(r.day || 0) >= 0 ? 'up' : 'down'}">${r.day != null ? (r.day >= 0 ? '+' : '') + fmt(r.day, 2) + ' €' : ''}</span>
-          <span class="${(r.gain || 0) >= 0 ? 'up' : 'down'}">${r.gain != null ? (r.gain >= 0 ? '+' : '') + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t('prix d\'achat ?')) + '</small>'}</span>
-          <span><span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}</span></div>`).join('') || `<div class="h-empty">${esc(t('Aucune position.'))} ${esc(t('Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.'))}</div>`}
+          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b>${r.pos.note ? `<small title="${esc(r.pos.note)}">${esc(r.pos.note)}</small>` : ''}</span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
+          ${vis.map((c, j) => { const [h, cls] = PORT_COLS[c.id].cell(r, total); return cell(c, j, h, cls); }).join('')}</div>`).join('') || `<div class="h-empty">${esc(t('Aucune position.'))} ${esc(t('Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.'))}</div>`}
       </div>`;
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
@@ -1900,12 +1911,56 @@ async function drawPortDetailChart() {
   if (S.phMode === 'real' && phReal.length < 2) note = t("L'historique réel se remplit d'un point par jour. En attendant, la simulation montre ce qu'aurait valu votre portefeuille actuel.");
   const el = document.getElementById('hpNote'); if (el) el.textContent = note;
 }
+// ---------- colonnes du portefeuille : ordre et visibilité choisis par l'utilisateur (gardés sur cet appareil)
+const sign = (x) => (x >= 0 ? '+' : '');
+const PORT_COLS = {
+  qty:   { label: 'Quantité', w: '.8fr', cell: (r) => [fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0), ''] },
+  price: { label: 'Prix unitaire', w: '1fr', cell: (r) => [r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…', ''] },
+  cost:  { label: "Prix d'achat", w: '1fr', cell: (r) => [r.pos.cost ? fmtShort(r.pos.cost) + ' ' + esc(curSym(r.cur)) : '<small class="dim">—</small>', ''] },
+  value: { label: 'Valeur', w: '1fr', cell: (r) => [r.v != null ? fmt(r.v, 2) + ' €' : '…', ''] },
+  day:   { label: "Aujourd'hui", w: '1fr', cell: (r) => [r.day != null ? sign(r.day) + fmt(r.day, 2) + ' €' : '', (r.day || 0) >= 0 ? 'up' : 'down'] },
+  dayPct:{ label: 'Var. %', w: '.7fr', cell: (r) => [r.q ? fmtPct(r.q.change_pct) : '', (r.q?.change_pct || 0) >= 0 ? 'up' : 'down'] },
+  gain:  { label: 'Gain', w: '1.3fr', cell: (r) => [r.gain != null ? sign(r.gain) + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t("prix d'achat ?")) + '</small>', (r.gain || 0) >= 0 ? 'up' : 'down'] },
+  share: { label: 'Part', w: '1fr', cell: (r, total) => [`<span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}`, ''] },
+};
+const PORT_DEFAULT = [['qty', 1], ['price', 1], ['value', 1], ['day', 1], ['dayPct', 0], ['cost', 0], ['gain', 1], ['share', 1]];
+function portCols() {
+  const saved = (store.get('port_cols', null) || []).filter((c) => PORT_COLS[c.id]);
+  const out = saved.map((c) => ({ id: c.id, on: !!c.on }));
+  PORT_DEFAULT.forEach(([id, on]) => { if (!out.some((c) => c.id === id)) out.push({ id, on: !!on }); });   // nouvelles colonnes ajoutées plus tard
+  return out;
+}
+function setPortCols(cols) { store.set('port_cols', cols); renderHome(); }
+function colAction(a, v) {
+  const cols = portCols(); const k = cols.findIndex((c) => c.id === v);
+  if (a === 'colmenu') { S.colMenu = !S.colMenu; return renderHome(); }
+  if (a === 'colreset') { store.set('port_cols', null); return renderHome(); }
+  if (k < 0) return;
+  if (a === 'colon') { if (cols[k].on && cols.filter((c) => c.on).length === 1) return toast(t('Gardez au moins une colonne')); cols[k].on = !cols[k].on; }
+  if (a === 'colup' && k > 0) [cols[k - 1], cols[k]] = [cols[k], cols[k - 1]];
+  if (a === 'coldown' && k < cols.length - 1) [cols[k + 1], cols[k]] = [cols[k], cols[k + 1]];
+  setPortCols(cols);
+}
+// glisser-déposer des titres de colonnes (souris)
+let dragCol = null;
+document.addEventListener('dragstart', (e) => { const th = e.target.closest?.('.th-col[data-col]'); if (!th) return; dragCol = th.dataset.col; th.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragCol); });
+document.addEventListener('dragover', (e) => { const th = e.target.closest?.('.th-col[data-col]'); if (!th || !dragCol) return; e.preventDefault(); $$('.th-col.drop-l, .th-col.drop-r').forEach((x) => x.classList.remove('drop-l', 'drop-r')); const r = th.getBoundingClientRect(); th.classList.add(e.clientX < r.left + r.width / 2 ? 'drop-l' : 'drop-r'); });
+document.addEventListener('dragend', () => { dragCol = null; $$('.th-col').forEach((x) => x.classList.remove('dragging', 'drop-l', 'drop-r')); });
+document.addEventListener('drop', (e) => {
+  const th = e.target.closest?.('.th-col[data-col]'); if (!th || !dragCol) return; e.preventDefault();
+  const r = th.getBoundingClientRect(); const after = e.clientX >= r.left + r.width / 2;
+  const cols = portCols(); const from = cols.findIndex((c) => c.id === dragCol); if (from < 0 || th.dataset.col === dragCol) return;
+  const [m] = cols.splice(from, 1); let to = cols.findIndex((c) => c.id === th.dataset.col); if (after) to++;
+  cols.splice(to, 0, m); dragCol = null; setPortCols(cols);
+});
+
 async function detailAction(a, v) {
   if (a === 'back') return openDetail(null);
   if (a === 'chart') { showHome(false); return mobile() ? setView('chart') : null; }
   if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
   if (a === 'pm') { S.phMode = v; store.set('ph_mode', v); renderHome(); return drawPortDetailChart(); }
   if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
+  if (a.startsWith('col')) return colAction(a, v);
   if (a === 'addpos') return openPosDialog();
   if (a === 'editpos') return openPosDialog(+v);
   if (a === 'delpos') {
@@ -1941,6 +1996,7 @@ $('#home').addEventListener('click', (e) => {
   if (nd) { S.newsDay = +nd.dataset.nd; $('#newsBox').innerHTML = newsHtml(); return; }
   if (nl) { S.newsLang = nl.dataset.nl; store.set('news_lang', S.newsLang); S.newsDay = 0; loadNews(true).then(() => { $('#newsBox').innerHTML = newsHtml(); }); return; }
   if (e.target.closest('a[href]')) return;   // lien d'article : nouvel onglet
+  if (S.colMenu && !e.target.closest('.col-menu, .col-btn')) { S.colMenu = false; renderHome(); return; }   // clic à côté : ferme le menu des colonnes
   const act = e.target.closest('[data-hact]');
   if (act) return detailAction(act.dataset.hact, act.dataset.v);
   const go = e.target.closest('[data-go]'), sym = e.target.closest('[data-sym]');
