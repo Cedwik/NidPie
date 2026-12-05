@@ -1,0 +1,158 @@
+package com.cedwik.vigie;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Connexion au serveur Vigie : réglages, choix de l'adresse qui répond, lecture des favoris. */
+final class Api {
+    static final String PREFS = "vigie";
+
+    /** Un favori affiché dans le widget. */
+    static final class Fav {
+        String symbol, label, price, change;
+        double pct;
+    }
+
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+    static String local(Context c) { return clean(prefs(c).getString("url_local", "")); }
+    static String remote(Context c) { return clean(prefs(c).getString("url_remote", "")); }
+    static String code(Context c) { return prefs(c).getString("code", ""); }
+    static boolean configured(Context c) { return !local(c).isEmpty() && !code(c).isEmpty(); }
+
+    static String clean(String u) {
+        u = u == null ? "" : u.trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        if (!u.isEmpty() && !u.startsWith("http")) u = "http://" + u;
+        return u;
+    }
+
+    /** Résultat d'un test de connexion. */
+    static final int OK = 0, UNREACHABLE = 1, BAD_CODE = 2;
+
+    /** Teste une adresse : renvoie OK, UNREACHABLE ou BAD_CODE. */
+    static int test(String base, String code, int timeoutMs) {
+        if (base.isEmpty()) return UNREACHABLE;
+        try {
+            HttpURLConnection h = open(base + "/api/auth/check", code, timeoutMs);
+            int s = h.getResponseCode();
+            h.disconnect();
+            return s == 200 ? OK : s == 401 ? BAD_CODE : UNREACHABLE;
+        } catch (Exception e) {
+            return UNREACHABLE;
+        }
+    }
+
+    /** Adresse qui répond (maison d'abord, puis extérieur), ou null. */
+    static String reachable(Context c) {
+        String code = code(c);
+        String last = prefs(c).getString("last_ok", "");
+        // on retente en premier l'adresse qui a marché la dernière fois
+        String[] order = last.equals(remote(c)) && !last.isEmpty()
+                ? new String[]{remote(c), local(c)} : new String[]{local(c), remote(c)};
+        for (String b : order) {
+            if (b.isEmpty()) continue;
+            int t = test(b, code, b.equals(local(c)) ? 2500 : 6000);
+            if (t == OK) {
+                prefs(c).edit().putString("last_ok", b).apply();
+                return b;
+            }
+        }
+        return null;
+    }
+
+    static HttpURLConnection open(String url, String code, int timeoutMs) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        h.setConnectTimeout(timeoutMs);
+        h.setReadTimeout(timeoutMs * 2);
+        h.setRequestProperty("X-Vigie-Code", code);
+        h.setRequestProperty("Accept", "application/json");
+        return h;
+    }
+
+    static String get(String base, String path, String code) throws Exception {
+        HttpURLConnection h = open(base + path, code, 6000);
+        try {
+            if (h.getResponseCode() != 200) throw new Exception("HTTP " + h.getResponseCode());
+            InputStream in = h.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    /** Favoris (ou, à défaut, les premiers symboles de la liste) avec leur cours. */
+    static List<Fav> favorites(Context c, String base, int max) throws Exception {
+        String code = code(c);
+        JSONArray watch = new JSONArray(get(base, "/api/watchlist", code));
+        List<JSONObject> chosen = new ArrayList<>();
+        for (int i = 0; i < watch.length(); i++) {
+            JSONObject w = watch.getJSONObject(i);
+            if (w.optBoolean("fav")) chosen.add(w);
+        }
+        if (chosen.isEmpty()) for (int i = 0; i < Math.min(4, watch.length()); i++) chosen.add(watch.getJSONObject(i));
+        if (chosen.size() > max) chosen = chosen.subList(0, max);
+        List<Fav> out = new ArrayList<>();
+        if (chosen.isEmpty()) return out;
+
+        StringBuilder syms = new StringBuilder();
+        for (JSONObject w : chosen) {
+            if (syms.length() > 0) syms.append(',');
+            syms.append(w.getString("symbol"));
+        }
+        JSONObject quotes = new JSONObject(get(base, "/api/quotes?symbols=" + URLEncoder.encode(syms.toString(), "UTF-8"), code));
+        for (JSONObject w : chosen) {
+            String s = w.getString("symbol");
+            Fav f = new Fav();
+            f.symbol = s;
+            f.label = s.startsWith("BINANCE:") ? s.substring(8) : s;
+            JSONObject q = quotes.optJSONObject(s);
+            if (q != null) {
+                double p = q.getDouble("price");
+                f.pct = q.optDouble("change_pct", 0);
+                f.price = price(p) + currency(q.optString("currency"));
+                f.change = String.format(Locale.FRANCE, "%+.2f %%", f.pct);
+            } else {
+                f.price = "…";
+                f.change = "";
+            }
+            out.add(f);
+        }
+        return out;
+    }
+
+    static String price(double p) {
+        int dec = p >= 10000 ? 0 : p >= 1 ? 2 : 4;
+        NumberFormat nf = NumberFormat.getNumberInstance(Locale.FRANCE);
+        nf.setMinimumFractionDigits(dec);
+        nf.setMaximumFractionDigits(dec);
+        return nf.format(p);
+    }
+
+    static String currency(String c) {
+        switch (c) {
+            case "EUR": return " €";
+            case "USD": return " $";
+            case "GBP": return " £";
+            default: return c.isEmpty() ? "" : " " + c;
+        }
+    }
+
+    private Api() {}
+}

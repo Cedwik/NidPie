@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Une seule source de couleurs : la palette du site Vigie -->
+    <color name="bg">#0E1015</color>
+    <color name="surface">#14171E</color>
+    <color name="surface_2">#1A1E27</color>
+    <color name="line">#242936</color>
+    <color name="text">#E6E8EE</color>
+    <color name="text_dim">#8B91A1</color>
+    <color name="accent">#F0B429</color>
+    <color name="on_accent">#1A1405</color>
+    <color name="up">#22C38E</color>
+    <color name="down">#F0505F</color>
+</resources>

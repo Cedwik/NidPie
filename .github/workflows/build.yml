@@ -34,15 +34,38 @@ jobs:
           name: VigieBar
           path: VigieBar.exe
 
+  android:
+    name: Vigie.apk (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compilation
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: ${{ github.run_number }}
+        run: bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VigieAndroid
+          path: android/build/Vigie.apk
+
   docker:
     name: Image Docker (serveur + site)
-    needs: windows
+    needs: [windows, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: VigieBar
+          path: downloads
+      - uses: actions/download-artifact@v4
+        with:
+          name: VigieAndroid
           path: downloads
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -71,19 +94,24 @@ jobs:
           cache-to: type=gha,mode=max
 
   release:
-    name: Publication de VigieBar.exe
-    needs: windows
+    name: Publication des applis
+    needs: [windows, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: VigieBar
+      - uses: actions/download-artifact@v4
+        with:
+          name: VigieAndroid
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Vigie — version ${{ github.run_number }}
           body: |
             Version construite automatiquement depuis ${{ github.sha }}.
-            Le serveur se met à jour tout seul sur le Zima (Watchtower). Téléchargez ci-dessous l'appli Windows.
-          files: VigieBar.exe
+            Le serveur se met à jour tout seul sur le Zima (Watchtower). Téléchargez ci-dessous l'appli Windows (VigieBar.exe) ou Android (Vigie.apk).
+          files: |
+            VigieBar.exe
+            Vigie.apk
           make_latest: true

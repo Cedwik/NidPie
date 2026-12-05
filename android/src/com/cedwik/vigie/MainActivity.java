@@ -1,0 +1,123 @@
+package com.cedwik.vigie;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.net.URLEncoder;
+
+/** Affiche le site Vigie en plein écran, déjà connecté, sur l'adresse qui répond. */
+public class MainActivity extends Activity {
+    static final String EXTRA_SYMBOL = "symbol";
+    private WebView web;
+    private View loading, offline;
+    private String base;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (!Api.configured(this)) {
+            startActivity(new Intent(this, SetupActivity.class));
+            finish();
+            return;
+        }
+        setContentView(R.layout.activity_main);
+        web = findViewById(R.id.web);
+        loading = findViewById(R.id.loading);
+        offline = findViewById(R.id.offline);
+        findViewById(R.id.retry).setOnClickListener(v -> connect(symbolOf(getIntent())));
+        findViewById(R.id.edit).setOnClickListener(v -> startActivity(new Intent(this, SetupActivity.class)));
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        web.setBackgroundColor(getColor(R.color.bg));
+        web.setWebChromeClient(new WebChromeClient());   // nécessaire pour confirm() / prompt() du site
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if (base != null && u.toString().startsWith(base)) return false;
+                // liens externes (GitHub…) : navigateur du téléphone
+                startActivity(new Intent(Intent.ACTION_VIEW, u));
+                return true;
+            }
+
+            @Override
+            public void onPageStarted(WebView v, String url, Bitmap f) { }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                loading.setVisibility(View.GONE);
+                web.setVisibility(View.VISIBLE);
+            }
+        });
+        connect(symbolOf(getIntent()));
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String sym = symbolOf(i);
+        if (sym != null && base != null) {
+            // appui sur une ligne du widget : ouvrir ce symbole
+            web.evaluateJavascript("window.vigieOpen && window.vigieOpen(" + org.json.JSONObject.quote(sym) + ")", null);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        WidgetProvider.refreshAll(this);
+    }
+
+    private static String symbolOf(Intent i) { return i == null ? null : i.getStringExtra(EXTRA_SYMBOL); }
+
+    private void connect(String symbol) {
+        offline.setVisibility(View.GONE);
+        loading.setVisibility(View.VISIBLE);
+        new Thread(() -> {
+            String b = Api.reachable(this);
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (b == null) {
+                    loading.setVisibility(View.GONE);
+                    offline.setVisibility(View.VISIBLE);
+                    return;
+                }
+                base = b;
+                try {
+                    String url = b + "/?code=" + URLEncoder.encode(Api.code(this), "UTF-8") + "&app=android";
+                    if (symbol != null) url += "&symbol=" + URLEncoder.encode(symbol, "UTF-8");
+                    web.loadUrl(url);
+                } catch (Exception e) {
+                    web.loadUrl(b);
+                }
+            });
+        }).start();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.getVisibility() == View.VISIBLE) {
+            // ferme d'abord une fenêtre ou un menu ouvert sur le site
+            web.evaluateJavascript("window.vigieBack ? window.vigieBack() : false", r -> {
+                if (!"true".equals(r)) finish();
+            });
+            return;
+        }
+        super.onBackPressed();
+    }
+}

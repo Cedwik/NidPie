@@ -62,6 +62,15 @@ const S = {
   color: store.get('color', '#4c9cff'),
 };
 
+// paramètres d'URL (appli Android) : ?code=…&symbol=…
+const QP = new URLSearchParams(location.search);
+const IN_APP = QP.get('app') === 'android' || store.get('in_app', false);
+if (QP.get('app') === 'android') store.set('in_app', true);
+if (QP.get('code')) { CODE = QP.get('code'); store.set('code', CODE); }
+if (QP.get('symbol')) S.symbol = QP.get('symbol');
+if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(null, '', location.pathname);
+if (IN_APP) document.body.classList.add('in-app');
+
 // ============================================================ connexion
 function showLogin() { $('#app').hidden = true; $('#login').hidden = false; $('#loginCode').focus(); }
 $('#loginForm').addEventListener('submit', async (e) => {
@@ -1333,6 +1342,18 @@ $('#cmpBtn').addEventListener('click', () => {
   searchTarget = 'compare'; openSearch();
   $('#searchInput').placeholder = 'Comparer avec : bitcoin, NVDA, or, S&P 500…';
 });
+
+// ============================================================ appli Android
+// ouvre un symbole (appui sur une ligne du widget)
+window.vigieOpen = (sym) => { closeMenu(); $$('dialog[open]').forEach((d) => d.close()); setView('chart'); if (sym && sym !== S.symbol) loadSymbol(sym); };
+// bouton retour du téléphone : ferme d'abord ce qui est ouvert ; renvoie true si quelque chose a été fermé
+window.vigieBack = () => {
+  if (document.querySelector('.ctx')) { closeMenu(); return true; }
+  const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
+  if (/view-(watch|alarms|port|notes)/.test(document.body.className)) { setView('chart'); return true; }
+  if (S.tool !== 'cursor' || S.selected) { setTool('cursor'); S.selected = null; updateDelBtn(); scheduleDraw(); return true; }
+  return false;
+};
 
 // ============================================================ démarrage
 let started = false;
