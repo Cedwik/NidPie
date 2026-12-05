@@ -21,10 +21,10 @@
     <string name="offline_text">Neither the home address nor the away address responds.</string>
     <string name="retry">Retry</string>
     <string name="edit_connection">Edit connection</string>
-    <string name="widget_empty">Add ★ favorites on the site</string>
+    <string name="widget_empty">Your watchlist is empty</string>
     <string name="widget_setup">Tap to set up Vigie</string>
     <string name="widget_offline">Server unreachable</string>
     <string name="refresh">Refresh</string>
     <string name="shortcut_setup">Connection</string>
-    <string name="updated_at">at %1$s</string>
+    <string name="updated_at">Last update: %1$s</string>
 </resources>

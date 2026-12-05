@@ -20,10 +20,11 @@ import java.util.Locale;
 final class Api {
     static final String PREFS = "vigie";
 
-    /** Un favori affiché dans le widget. */
+    /** Une ligne du widget. */
     static final class Fav {
-        String symbol, label, price, change;
+        String symbol, label, name, price, change;
         double pct;
+        android.graphics.Bitmap logo;
     }
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
@@ -97,16 +98,17 @@ final class Api {
         }
     }
 
-    /** Favoris (ou, à défaut, les premiers symboles de la liste) avec leur cours. */
+    /** Liste de suivi avec les cours : les favoris d'abord, puis le reste. */
     static List<Fav> favorites(Context c, String base, int max) throws Exception {
         String code = code(c);
         JSONArray watch = new JSONArray(get(base, "/api/watchlist", code));
         List<JSONObject> chosen = new ArrayList<>();
-        for (int i = 0; i < watch.length(); i++) {
-            JSONObject w = watch.getJSONObject(i);
-            if (w.optBoolean("fav")) chosen.add(w);
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < watch.length(); i++) {
+                JSONObject w = watch.getJSONObject(i);
+                if (w.optBoolean("fav") == (pass == 0)) chosen.add(w);
+            }
         }
-        if (chosen.isEmpty()) for (int i = 0; i < Math.min(4, watch.length()); i++) chosen.add(watch.getJSONObject(i));
         if (chosen.size() > max) chosen = chosen.subList(0, max);
         List<Fav> out = new ArrayList<>();
         if (chosen.isEmpty()) return out;
@@ -122,12 +124,15 @@ final class Api {
             Fav f = new Fav();
             f.symbol = s;
             f.label = s.startsWith("BINANCE:") ? s.substring(8) : s;
+            f.name = w.optString("name", "");
             JSONObject q = quotes.optJSONObject(s);
             if (q != null) {
                 double p = q.getDouble("price");
                 f.pct = q.optDouble("change_pct", 0);
+                // variation en valeur, déduite du prix et du pourcentage
+                double delta = f.pct > -100 ? p * f.pct / (100 + f.pct) : 0;
                 f.price = price(p) + currency(q.optString("currency"));
-                f.change = String.format(Locale.FRANCE, "%+.2f %%", f.pct);
+                f.change = (delta >= 0 ? "+" : "\u2212") + price(Math.abs(delta)) + "  " + String.format(Locale.getDefault(), "%+.2f %%", f.pct).replace('-', '\u2212');
             } else {
                 f.price = "…";
                 f.change = "";
@@ -138,8 +143,8 @@ final class Api {
     }
 
     static String price(double p) {
-        int dec = p >= 10000 ? 0 : p >= 1 ? 2 : 4;
-        NumberFormat nf = NumberFormat.getNumberInstance(Locale.FRANCE);
+        int dec = p >= 10000 ? 0 : p >= 1 ? 2 : p >= 0.01 ? 4 : 6;
+        NumberFormat nf = NumberFormat.getNumberInstance(Locale.getDefault());
         nf.setMinimumFractionDigits(dec);
         nf.setMaximumFractionDigits(dec);
         return nf.format(p);

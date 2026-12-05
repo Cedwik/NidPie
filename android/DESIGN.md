@@ -9,6 +9,6 @@ Réglages : EXPRESSION 3 · MOUVEMENT 2 · DENSITÉ 6.
   Le thème clair et le thème personnalisé du site s'appliquent dans la WebView. Le widget et les écrans natifs restent sombres, comme l'identité de Vigie.
 - Rayons : 8 (champs) / 12 (boutons) / 16 (widget). Marges : 16 dp. Zones tactiles d'au moins 48 dp.
 - Icônes : Material (actualiser). Aucun émoji en guise d'icône dans les écrans natifs.
-- Widget : 6 lignes au plus (favoris ★ du site, sinon les 4 premiers symboles). Mise à jour toutes les 15 minutes (minimum Android), au toucher de l'icône d'actualisation, et en quittant l'appli.
+- Widget : liste défilante de la liste de suivi (favoris en premier, 40 lignes au plus). Chaque ligne : logo rond, symbole, nom et heure, prix, variation en valeur et en %. En-tête : dernière mise à jour, actualiser, connexion. Mise à jour toutes les 15 minutes (minimum Android), au toucher de l'icône d'actualisation, et en quittant l'appli.
 - Langues : anglais par défaut (`values`), français (`values-fr`).
 - Signature : clé `vigie.keystore`, dans le dépôt pour que chaque version s'installe par-dessus la précédente.

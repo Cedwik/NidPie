@@ -21,10 +21,10 @@
     <string name="offline_text">Ni l\'adresse de la maison ni celle de l\'extérieur ne répondent.</string>
     <string name="retry">Réessayer</string>
     <string name="edit_connection">Modifier la connexion</string>
-    <string name="widget_empty">Ajoutez des favoris ★ sur le site</string>
+    <string name="widget_empty">Votre liste de suivi est vide</string>
     <string name="widget_setup">Touchez pour configurer Vigie</string>
     <string name="widget_offline">Serveur injoignable</string>
     <string name="refresh">Actualiser</string>
     <string name="shortcut_setup">Connexion</string>
-    <string name="updated_at">à %1$s</string>
+    <string name="updated_at">Dernière mise à jour : %1$s</string>
 </resources>
