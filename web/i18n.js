@@ -71,6 +71,8 @@ const EN = {
   'Actions de votre liste et de votre portefeuille': 'Stocks in your list and portfolio', 'À venir': 'Upcoming', 'Dividendes': 'Dividends', 'Derniers versements': 'Last payments',
   'Aucune action de votre liste ne verse de dividende.': 'No stock in your list pays a dividend.',
   'Modifier': 'Edit', 'Supprimer la position {0} ?': 'Delete the {0} position?',
+  'Rechercher : bitcoin, NVDA, apple…': 'Search: bitcoin, NVDA, apple…',
+  'Ma liste': 'My list', 'Tapez un nom ou un symbole': 'Type a name or a symbol', 'Choisissez un symbole dans la liste': 'Pick a symbol from the list',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
   'Enregistré ✓': 'Saved ✓', '⚠ non enregistré': '⚠ not saved',

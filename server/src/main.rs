@@ -433,7 +433,16 @@ async fn get_portfolio(State(st): State<AppState>) -> Json<Value> {
 }
 async fn put_portfolio(State(st): State<AppState>, Json(list): Json<Vec<Position>>) -> Json<Value> {
     let mut d = st.store.data.write().await;
-    d.positions = list.into_iter().filter(|p| p.qty.is_finite()).collect();
+    d.positions = list
+        .into_iter()
+        .filter(|p| p.qty.is_finite())
+        .take(200)
+        .map(|mut p| {
+            p.note = p.note.chars().take(500).collect();
+            p.name = p.name.chars().take(120).collect();
+            p
+        })
+        .collect();
     st.store.save(&mut d);
     Json(json!(d.positions))
 }

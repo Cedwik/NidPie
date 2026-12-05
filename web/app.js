@@ -1247,23 +1247,87 @@ function renderPortfolio() {
   ul.innerHTML = rows.map(({ p, q, cur, value, vEur, pnl, pnlPct }, i) => `
     <li class="p-item" data-i="${i}">
       ${logoHtml(p.symbol)}
-      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}</div><div class="w-name">${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
+      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
       <div class="right"><div class="w-price">${value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
       <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? fmt(vEur / total * 100, 1) + ' % du total' : '') : `${pnl >= 0 ? '+' : ''}${fmt(pnl, 2)} (${fmtPct(pnlPct)})`}</div></div>
     </li>`).join('');
 }
 const posDlg = $('#posDlg'); let posEdit = -1;
+// ---------- sélecteur de symbole avec recherche et logos
+const pick = { sym: '', name: '', items: [], sel: 0, q: '' };
+function pickLabel(sym, name) { return sym ? `${shortSym(sym)} — ${name || shortSym(sym)}` : ''; }
+function setPick(sym, name) {
+  pick.sym = sym; pick.name = name || shortSym(sym);
+  $('#posSym').value = sym;
+  $('#posSymInput').value = pickLabel(sym, pick.name);
+  $('#posSymLogo').innerHTML = sym ? logoHtml(sym) : '';
+  $('#posSymErr').textContent = '';
+}
+function pickLocal(q) {
+  const ql = q.toLowerCase();
+  const seen = new Set(), out = [];
+  const add = (sym, name, tag) => { if (sym && !seen.has(sym) && (!ql || sym.toLowerCase().includes(ql) || (name || '').toLowerCase().includes(ql))) { seen.add(sym); out.push({ symbol: sym, name, tag }); } };
+  S.positions.forEach((p) => add(p.symbol, p.name, t('Portefeuille')));
+  S.watch.forEach((w) => add(w.symbol, w.name, t('Ma liste')));
+  return out;
+}
+function renderPick() {
+  const ul = $('#posSymList');
+  ul.innerHTML = pick.items.length ? pick.items.map((r, i) => `<li role="option" class="${i === pick.sel ? 'sel' : ''}" data-i="${i}">
+      ${logoHtml(r.symbol)}<span class="sp-n"><b>${esc(shortSym(r.symbol))}</b><small>${esc(r.name || '')}</small></span>
+      <span class="sp-tag">${esc(r.tag || KIND[r.kind] && t(KIND[r.kind]) || r.exchange || '')}</span></li>`).join('')
+    : `<li class="sp-empty">${esc(t(pick.q ? 'Aucun résultat' : 'Tapez un nom ou un symbole'))}</li>`;
+  ul.hidden = false;
+  ul.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+}
+const posPickSearch = debounce(async (q) => {
+  if (q.length < 2) return;
+  try {
+    const res = await api('/search?q=' + encodeURIComponent(q));
+    if (pick.q !== q) return;
+    const have = new Set(pick.items.map((x) => x.symbol));
+    pick.items = pick.items.concat(res.filter((r) => !have.has(r.symbol)).slice(0, 12));
+    renderPick();
+  } catch {}
+}, 280);
+function pickInput() {
+  const raw = $('#posSymInput').value.trim();
+  const q = raw === pickLabel(pick.sym, pick.name) ? '' : raw;
+  pick.q = q; pick.sel = 0; pick.items = pickLocal(q);
+  renderPick(); if (q) posPickSearch(q);
+}
+$('#posSymInput').addEventListener('focus', (e) => { e.target.select(); pickInput(); });
+$('#posSymInput').addEventListener('input', pickInput);
+$('#posSymInput').addEventListener('keydown', (e) => {
+  const ul = $('#posSymList');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (ul.hidden) pickInput(); pick.sel = Math.max(0, Math.min(pick.items.length - 1, pick.sel + (e.key === 'ArrowDown' ? 1 : -1))); renderPick(); }
+  else if (e.key === 'Enter' && !ul.hidden) { e.preventDefault(); const r = pick.items[pick.sel]; if (r) { setPick(r.symbol, r.name); ul.hidden = true; $('#posQty').focus(); } }
+  else if (e.key === 'Escape' && !ul.hidden) { e.preventDefault(); e.stopPropagation(); ul.hidden = true; setPick(pick.sym, pick.name); }
+});
+$('#posSymList').addEventListener('pointerdown', (e) => {
+  const li = e.target.closest('[data-i]'); if (!li) return;
+  e.preventDefault();   // garde le focus, évite la fermeture par « blur »
+  const r = pick.items[+li.dataset.i]; setPick(r.symbol, r.name); $('#posSymList').hidden = true; $('#posQty').focus();
+});
+$('#posSymInput').addEventListener('blur', () => setTimeout(() => { $('#posSymList').hidden = true; if (pick.sym) setPick(pick.sym, pick.name); }, 120));
+// ---------- note qui s'agrandit avec son contenu
+function autogrow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, 220) + 'px'; }
+$$('textarea.autogrow').forEach((el) => el.addEventListener('input', () => autogrow(el)));
+
 function openPosDialog(i = -1) {
   posEdit = i; const p = S.positions[i];
-  const opts = [...new Map([...S.watch.map((w) => [w.symbol, w.name]), [S.symbol, S.name], ...(p ? [[p.symbol, p.name]] : [])]).entries()];
-  $('#posSym').innerHTML = opts.map(([s, n]) => `<option value="${esc(s)}">${esc(shortSym(s))} — ${esc(n)}</option>`).join('');
-  $('#posSym').value = p ? p.symbol : S.symbol;
+  if (p) setPick(p.symbol, p.name);
+  else setPick(S.symbol, S.watch.find((w) => w.symbol === S.symbol)?.name || S.name);
+  $('#posSymList').hidden = true;
   $('#posQty').value = p ? String(p.qty).replace('.', ',') : '';
   $('#posCost').value = p?.cost ? String(p.cost).replace('.', ',') : '';
   $('#posNote').value = p?.note || '';
   $('#posTitle').textContent = p ? 'Modifier la position' : 'Nouvelle position';
   $('#posDel').hidden = !p;
   posDlg.showModal();
+  $('#posSymList').hidden = true;   // showModal donne le focus au symbole : on ne déroule pas la liste d'office
+  autogrow($('#posNote'));
+  $('#posQty').focus();
 }
 $('#addPosBtn').addEventListener('click', () => openPosDialog());
 $('#portList').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) openPosDialog(+li.dataset.i); });
@@ -1272,7 +1336,8 @@ $('#posForm').addEventListener('submit', (e) => {
   const qty = parsePrice($('#posQty').value); if (!(qty > 0)) return toast('Quantité invalide');
   const cost = parsePrice($('#posCost').value);
   const sym = $('#posSym').value;
-  const name = S.watch.find((w) => w.symbol === sym)?.name || (sym === S.symbol ? S.name : sym);
+  if (!sym) { $('#posSymErr').textContent = t('Choisissez un symbole dans la liste'); return $('#posSymInput').focus(); }
+  const name = pick.name || S.watch.find((w) => w.symbol === sym)?.name || sym;
   const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty, cost: cost > 0 ? cost : null, note: $('#posNote').value.trim() };
   if (posEdit >= 0) S.positions[posEdit] = pos; else S.positions.push(pos);
   posDlg.close(); savePortfolio(); refreshQuotes();
@@ -1753,7 +1818,7 @@ function renderDetail() {
     const table = `<div class="h-box hd-table port">
         <div class="hd-row hd-th"><span>${esc(t('Symbole'))}</span><span>${esc(t('Quantité'))}</span><span>${esc(t('Valeur'))}</span><span>${esc(t("Aujourd'hui"))}</span><span>${esc(t('Gain'))}</span><span>${esc(t('Part'))}</span></div>
         ${rows.map((r, i) => `<div class="hd-row" data-sym="${esc(r.pos.symbol)}" role="button" tabindex="0">
-          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b><small>${r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…'}${r.pos.note ? ' · ' + esc(r.pos.note) : ''}</small></span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
+          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b><small${r.pos.note ? ` title="${esc(r.pos.note)}"` : ''}>${r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…'}${r.pos.note ? ' · ' + esc(r.pos.note) : ''}</small></span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
           <span>${fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0)}</span>
           <span>${r.v != null ? fmt(r.v, 2) + ' €' : '…'}</span>
           <span class="${(r.day || 0) >= 0 ? 'up' : 'down'}">${r.day != null ? (r.day >= 0 ? '+' : '') + fmt(r.day, 2) + ' €' : ''}</span>

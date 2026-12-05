@@ -156,10 +156,17 @@
 <dialog id="posDlg" class="dlg small">
   <form method="dialog" id="posForm">
     <div class="dlg-title" id="posTitle">Nouvelle position</div>
-    <div class="field"><label for="posSym">Symbole</label><select id="posSym"></select></div>
+    <div class="field"><label for="posSymInput">Symbole</label>
+      <div class="sympick" id="posPick">
+        <span class="sp-logo" id="posSymLogo"></span>
+        <input id="posSymInput" autocomplete="off" spellcheck="false" placeholder="Rechercher : bitcoin, NVDA, apple…" role="combobox" aria-autocomplete="list" aria-controls="posSymList">
+        <input type="hidden" id="posSym">
+        <ul class="sp-list" id="posSymList" role="listbox" hidden></ul>
+      </div>
+      <div id="posSymErr" class="err small"></div></div>
     <div class="field"><label for="posQty">Quantité détenue</label><input id="posQty" inputmode="decimal" placeholder="ex : 0,25" required></div>
     <div class="field"><label for="posCost">Prix moyen d'achat (facultatif, pour calculer le gain)</label><input id="posCost" inputmode="decimal" placeholder="ex : 62 000"></div>
-    <div class="field"><label for="posNote">Note (facultatif)</label><input id="posNote" maxlength="80" placeholder="ex : sur le Ledger"></div>
+    <div class="field"><label for="posNote">Note (facultatif)</label><textarea id="posNote" class="autogrow" rows="1" maxlength="500" placeholder="ex : sur le Ledger"></textarea></div>
     <div class="row end"><button class="btn ghost danger-txt" type="button" id="posDel" hidden>Supprimer</button><span class="spacer"></span><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
   </form>
 </dialog>
