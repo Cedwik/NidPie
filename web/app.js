@@ -568,7 +568,7 @@ async function loadWatch() {
   const [w, g] = await Promise.all([api('/watchlist'), api('/groups').catch(() => [])]);
   S.watch = w; S.groups = g; renderWatch();
 }
-function saveWatch() { api('/watchlist', { method: 'PUT', body: S.watch }).catch(() => {}); renderFavbar(); }
+function saveWatch() { api('/watchlist', { method: 'PUT', body: S.watch }).catch(() => {}); renderFavbar(); if (!$('#agendaPanel').hidden) loadAgenda(); }
 function saveGroups() { api('/groups', { method: 'PUT', body: S.groups }).catch(() => {}); }
 
 function itemHtml(w) {
@@ -971,13 +971,14 @@ $$('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.da
 function showTab(t) {
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   $('#watchPanel').hidden = t !== 'watch'; $('#alarmsPanel').hidden = t !== 'alarms';
-  $('#portPanel').hidden = t !== 'port'; $('#notesPanel').hidden = t !== 'notes';
-  if (t === 'port') { renderPortfolio(); loadPortHistory(); loadAgenda(); }
+  $('#portPanel').hidden = t !== 'port'; $('#notesPanel').hidden = t !== 'notes'; $('#agendaPanel').hidden = t !== 'agenda';
+  if (t === 'port') { renderPortfolio(); loadPortHistory(); }
+  if (t === 'agenda') loadAgenda();
 }
 function setView(v) {
   if (!$('#home').hidden) showHome(false);
   if (v === 'settings') { openSettings(); return; }
-  document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes');
+  document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes', 'view-agenda');
   if (v !== 'chart') { document.body.classList.add('view-' + v); showTab(v); }
   $$('#bottomNav button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   if (v === 'chart') scheduleDraw();
@@ -1355,9 +1356,15 @@ function renderAgenda() {
   const ev = agendaEvents();
   const rel = (ts) => { const d = Math.round((ts - Date.now() / 1000) / 86400); return d <= 0 ? t("aujourd'hui") : d === 1 ? t('demain') : t('dans {0} j', d); };
   const icon = { earn: '📊', div: '💶', pay: '💰' };
-  let html = ev.slice(0, 20).map((e) => `<li class="ag-item ${e.kind}" data-sym="${esc(e.sym)}">
+  let month = '';
+  let html = ev.slice(0, 30).map((e) => {
+    const m = new Date(e.t * 1000).toLocaleDateString(LOC, { month: 'long', year: 'numeric' });
+    const head = m !== month ? `<li class="a-section">${esc(m)}</li>` : '';
+    month = m;
+    return head + `<li class="ag-item ${e.kind}" data-sym="${esc(e.sym)}">
       <div class="ag-date"><b>${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</b><span>${esc(rel(e.t))}</span></div>
-      <div class="w-txt"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}</div><div class="w-name">${icon[e.kind]} ${esc(e.txt)}</div></div></li>`).join('');
+      <div class="w-txt"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}</div><div class="w-name">${icon[e.kind]} ${esc(e.txt)}</div></div></li>`;
+  }).join('');
   const divs = agenda.data.filter((c) => c.dividend_rate);
   if (divs.length) {
     html += `<li class="a-section">${esc(t('Dividendes annuels'))}</li>` + divs.map((c) => `<li class="ag-item" data-sym="${esc(c.symbol)}">
@@ -1514,7 +1521,7 @@ $('#cmpBtn').addEventListener('click', () => {
 const sparks = {};   // symbole -> { at, vals }
 function showHome(on = true) {
   $('#home').hidden = !on;
-  if (on) { closeMenu(); document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes'); renderHome(); loadHomeData(); }
+  if (on) { closeMenu(); document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes', 'view-agenda'); renderHome(); loadHomeData(); }
   else scheduleDraw();
 }
 function sparkSvg(vals) {
@@ -1554,7 +1561,7 @@ function renderHome() {
       <div class="h-box"><h3>${esc(t('Plus fortes baisses'))}</h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>
       <div class="h-box"><h3>${esc(t('Portefeuille'))}<button data-go="port">${esc(t('Ouvrir'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>` : none('Aucune position.')}</div>
       <div class="h-box"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-go="alarms">${esc(t('Ouvrir'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>
-      <div class="h-box"><h3>${esc(t('Agenda'))}<button data-go="port">${esc(t('Ouvrir'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>
+      <div class="h-box"><h3>${esc(t('Agenda'))}<button data-go="agenda">${esc(t('Ouvrir'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>
     </div></div>`;
 }
 async function loadHomeData() {
@@ -1581,7 +1588,7 @@ window.vigieBack = () => {
   if (document.querySelector('.ctx')) { closeMenu(); return true; }
   if (!document.querySelector('dialog[open]') && !$('#home').hidden) { showHome(false); return true; }
   const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
-  if (/view-(watch|alarms|port|notes)/.test(document.body.className)) { setView('chart'); return true; }
+  if (/view-(watch|alarms|port|notes|agenda)/.test(document.body.className)) { setView('chart'); return true; }
   if (S.tool !== 'cursor' || S.selected) { setTool('cursor'); S.selected = null; updateDelBtn(); scheduleDraw(); return true; }
   return false;
 };

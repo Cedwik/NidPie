@@ -76,9 +76,10 @@
 
     <aside id="side">
       <div class="tabs">
-        <button data-tab="watch" class="active">Liste de suivi</button>
+        <button data-tab="watch" class="active">Liste</button>
         <button data-tab="alarms">Alarmes <span id="alarmCount" class="badge" hidden></span></button>
         <button data-tab="port">Portefeuille</button>
+        <button data-tab="agenda">Agenda</button>
         <button data-tab="notes">Notes</button>
       </div>
       <section id="watchPanel" class="panel">
@@ -100,7 +101,8 @@
         </div>
         <div class="panel-head single"><button id="addPosBtn" class="btn tiny wide">＋ Ajouter une position</button></div>
         <ul id="portList" class="list"></ul>
-        <div class="a-section">Agenda des actions suivies</div>
+      </section>
+      <section id="agendaPanel" class="panel" hidden>
         <ul id="agendaList" class="list"></ul>
       </section>
       <section id="notesPanel" class="panel" hidden>
@@ -121,6 +123,7 @@
     <button data-view="watch"><span>☰</span>Liste</button>
     <button data-view="alarms"><span>🔔</span>Alarmes</button>
     <button data-view="port"><span>💼</span>Portef.</button>
+    <button data-view="agenda"><span>📅</span>Agenda</button>
     <button data-view="settings"><span>⚙</span>Réglages</button>
   </nav>
 </div>

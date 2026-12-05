@@ -320,13 +320,17 @@ select:focus { border-color: var(--accent); }
 .sw input:checked + span::after { left: 17px; background: var(--accent); }
 .seg.kind { margin-bottom: 14px; display: flex; }
 .seg.kind button { flex: 1; padding: 7px; }
-.tabs button { font-size: 12px; padding: 12px 2px; }
+.tabs button { font-size: 12px; padding: 12px 2px; white-space: nowrap; }
 
 @media (max-width: 860px) {
   .desk { display: none !important; }
   #indBtn .lbl { display: none; }
-  #top .btn.ghost { padding: 8px 7px; }
-  body.view-port #side, body.view-notes #side { display: flex; }
+  #top .btn.ghost { padding: 8px 4px; min-width: 32px; }
+  #top { gap: 6px; }
+  .sym { max-width: 34vw; }
+  .sym svg { display: none; }
+  body.view-port #side, body.view-notes #side, body.view-agenda #side { display: flex; }
+  #alarmBtn { display: none; }
   #charts { order: 1; margin-top: 44px; display: flex; }
   #chartWrap { margin-top: 0; flex: 1; }
   .mini { display: none; }
@@ -396,4 +400,9 @@ button.h-row:hover { background: var(--panel2); }
   #home { bottom: var(--nav-h); padding: 14px 12px 24px; }
   .h-cards { grid-template-columns: repeat(2, 1fr); }
   .h-head h1 { font-size: 19px; }
+}
+@media (max-width: 380px) {
+  .sym { max-width: 27vw; padding: 6px 7px; }
+  #symPrice { font-size: 13px; }
+  .brand { padding: 2px; }
 }
