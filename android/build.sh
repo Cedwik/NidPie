@@ -21,7 +21,7 @@ javac --release 8 -encoding UTF-8 -Xlint:-options -classpath "$JAR" \
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output build/dex $(find build/obj -name '*.class')
 (cd build/dex && zip -q ../unsigned.apk classes.dex)
 "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
-: "${KS_PASS:?KS_PASS manquant : le secret ANDROID_KEYSTORE_PASS n'est pas configuré}"
+if [ -z "${KS_PASS:-}" ]; then echo "KS_PASS manquant : secret ANDROID_KEYSTORE_PASS absent" >&2; exit 1; fi
 KS="${KS_FILE:-vigie.keystore}"
 [ -s "$KS" ] || { echo "Clé de signature introuvable ($KS) : le secret ANDROID_KEYSTORE_B64 n'est pas configuré" >&2; exit 1; }
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias vigie --ks-pass env:KS_PASS \
