@@ -490,3 +490,10 @@ button.hd-row:hover { background: var(--panel2); }
   .hd-ev .hd-evt { grid-column: 2; }
   .hd-title h1 { font-size: 19px; }
 }
+
+.hd-row[role=button] { cursor: pointer; }
+.hd-row[role=button]:hover { background: var(--panel2); }
+.hd-edit { margin-left: auto; display: flex; gap: 4px; padding-left: 8px; opacity: .55; }
+.hd-row:hover .hd-edit, .hd-edit:focus-within { opacity: 1; }
+.hd-edit .btn.tiny { padding: 2px 7px; font-size: 12px; }
+@media (max-width: 860px) { .hd-edit { opacity: 1; } }

@@ -1185,7 +1185,11 @@ $('#notesBtn').addEventListener('click', () => { if (mobile()) setView('notes');
 // ============================================================ portefeuille
 S.positions = [];
 async function loadPortfolio() { try { S.positions = await api('/portfolio'); } catch { S.positions = []; } renderPortfolio(); }
-function savePortfolio() { api('/portfolio', { method: 'PUT', body: S.positions }).catch((e) => toast('⚠ ' + esc(e.message))); renderPortfolio(); phSimCache = null; loadPortHistory(); }
+function savePortfolio() {
+  api('/portfolio', { method: 'PUT', body: S.positions }).catch((e) => toast('⚠ ' + esc(e.message)));
+  renderPortfolio(); phSimCache = null;
+  loadPortHistory().then(() => { if (!$('#home').hidden) { renderHome(); drawPortDetailChart(); } });
+}
 function toEur(v, cur) {
   if (cur === 'EUR') return v;
   const fx = S.quotes['EURUSD=X']?.price;
@@ -1311,8 +1315,10 @@ async function renderPortHistory() {
     phSeries = phChart.addSeries(LWC.AreaSeries, { lineColor: T.accent, topColor: alpha(T.accent, 0.3), bottomColor: alpha(T.accent, 0.02), lineWidth: 2, priceLineVisible: false });
   }
   let data;
+  const token = (renderPortHistory.n = (renderPortHistory.n || 0) + 1);
   if (S.phMode === 'real') data = phReal.map((x) => ({ time: dayTime(x.date), value: x.value }));
   else { $('#portHistNote').textContent = t('Calcul…'); data = await simulate(); }
+  if (token !== renderPortHistory.n) return;
   if (S.phPer) { const from = Date.now() / 1000 - S.phPer * 86400; data = data.filter((x) => x.time >= from); }
   phSeries.setData(data);
   phChart.timeScale().fitContent();
@@ -1726,19 +1732,18 @@ function renderDetail() {
       <div class="seg small-seg">${[[30, '1M'], [90, '3M'], [365, '1A'], [0, 'Tout']].map(([v, l]) => `<button data-hact="pp" data-v="${v}" class="${S.phPer === v ? 'active' : ''}">${esc(t(l))}</button>`).join('')}</div>`;
     const table = `<div class="h-box hd-table port">
         <div class="hd-row hd-th"><span>${esc(t('Symbole'))}</span><span>${esc(t('Quantité'))}</span><span>${esc(t('Valeur'))}</span><span>${esc(t("Aujourd'hui"))}</span><span>${esc(t('Gain'))}</span><span>${esc(t('Part'))}</span></div>
-        ${rows.map((r) => `<button class="hd-row" data-sym="${esc(r.pos.symbol)}">
-          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b><small>${r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…'}${r.pos.note ? ' · ' + esc(r.pos.note) : ''}</small></span></span>
+        ${rows.map((r, i) => `<div class="hd-row" data-sym="${esc(r.pos.symbol)}" role="button" tabindex="0">
+          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b><small>${r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…'}${r.pos.note ? ' · ' + esc(r.pos.note) : ''}</small></span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
           <span>${fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0)}</span>
           <span>${r.v != null ? fmt(r.v, 2) + ' €' : '…'}</span>
           <span class="${(r.day || 0) >= 0 ? 'up' : 'down'}">${r.day != null ? (r.day >= 0 ? '+' : '') + fmt(r.day, 2) + ' €' : ''}</span>
           <span class="${(r.gain || 0) >= 0 ? 'up' : 'down'}">${r.gain != null ? (r.gain >= 0 ? '+' : '') + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t('prix d\'achat ?')) + '</small>'}</span>
-          <span><span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}</span></button>`).join('') || none('Aucune position.')}
-      </div>
-      <div class="row"><button class="btn" data-hact="manage">${esc(t('Gérer les positions'))}</button></div>`;
+          <span><span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}</span></div>`).join('') || `<div class="h-empty">${esc(t('Aucune position.'))} ${esc(t('Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.'))}</div>`}
+      </div>`;
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
     }
-    wrap(detailHead(t('Portefeuille'), esc(t('Valeurs converties en euros'))) + `<div id="hpTop">${top}</div>
+    wrap(detailHead(t('Portefeuille'), esc(t('Valeurs converties en euros')), `<button class="btn primary" data-hact="addpos">＋ ${esc(t('Ajouter une position'))}</button>`) + `<div id="hpTop">${top}</div>
       <div class="h-box hd-chartbox"><div class="ph-bar" id="hpSeg">${seg}</div><div id="hpChart"></div><p id="hpNote" class="small dim ph-note"></p></div>
       <div id="hpBottom">${table}</div>`);
     drawPortDetailChart();
@@ -1799,9 +1804,11 @@ async function drawPortDetailChart() {
     });
     hpSeries = hpChart.addSeries(LWC.AreaSeries, { lineColor: T.accent, topColor: alpha(T.accent, 0.3), bottomColor: alpha(T.accent, 0.02), lineWidth: 2, priceLineVisible: false });
   }
-  let data = S.phMode === 'real' ? phReal.map((x) => ({ time: dayTime(x.date), value: x.value })) : await simulate();
+  const token = (drawPortDetailChart.n = (drawPortDetailChart.n || 0) + 1);
+  const mode = S.phMode || (phReal.length >= 2 ? 'real' : 'sim');
+  let data = mode === 'real' ? phReal.map((x) => ({ time: dayTime(x.date), value: x.value })) : await simulate();
+  if (token !== drawPortDetailChart.n || !hpSeries) return;   // un tracé plus récent a été demandé entre-temps
   if (S.phPer) { const from = Date.now() / 1000 - S.phPer * 86400; data = data.filter((x) => x.time >= from); }
-  if (!hpSeries) return;
   hpSeries.setData(data); hpChart.timeScale().fitContent();
   let note = '';
   if (data.length >= 2) { const a = data[0].value, b = data[data.length - 1].value; note = t('Sur la période : {0} €', `${b - a >= 0 ? '+' : ''}${fmt(b - a, 2)}`) + ` (${fmtPct((b / a - 1) * 100)})`; }
@@ -1813,7 +1820,12 @@ async function detailAction(a, v) {
   if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
   if (a === 'pm') { S.phMode = v; store.set('ph_mode', v); renderHome(); return drawPortDetailChart(); }
   if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
-  if (a === 'manage') { showHome(false); return mobile() ? setView('port') : showTab('port'); }
+  if (a === 'addpos') return openPosDialog();
+  if (a === 'editpos') return openPosDialog(+v);
+  if (a === 'delpos') {
+    const pos = S.positions[+v]; if (!pos || !confirm(t('Supprimer la position {0} ?', shortSym(pos.symbol)))) return;
+    S.positions.splice(+v, 1); return savePortfolio();
+  }
   if (a === 'newalarm') { showHome(false); if (mobile()) setView('chart'); return openAlarmDialog(); }
   try {
     if (a === 're') await api(`/alarms/${v}/reactivate`, { method: 'POST' });

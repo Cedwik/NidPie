@@ -70,6 +70,7 @@ const EN = {
   '{0} actives, {1} déclenchées': '{0} active, {1} triggered', 'encore {0}': '{0} to go', 'Déclenchée le {0} à {1}': 'Triggered on {0} at {1}', 'Supprimer cette alarme ?': 'Delete this alert?',
   'Actions de votre liste et de votre portefeuille': 'Stocks in your list and portfolio', 'À venir': 'Upcoming', 'Dividendes': 'Dividends', 'Derniers versements': 'Last payments',
   'Aucune action de votre liste ne verse de dividende.': 'No stock in your list pays a dividend.',
+  'Modifier': 'Edit', 'Supprimer la position {0} ?': 'Delete the {0} position?',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
   'Enregistré ✓': 'Saved ✓', '⚠ non enregistré': '⚠ not saved',
