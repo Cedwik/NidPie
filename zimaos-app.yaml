@@ -1,0 +1,75 @@
+name: vigie
+services:
+  vigie:
+    image: ghcr.io/cedwik/vigie:latest
+    container_name: vigie
+    restart: unless-stopped
+    ports:
+      - target: 8420
+        published: "8420"
+        protocol: tcp
+    environment:
+      VIGIE_CODE: "change-moi"
+      TZ: "Europe/Brussels"
+    volumes:
+      - type: bind
+        source: /DATA/AppData/vigie/data
+        target: /data
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    x-casaos:
+      envs:
+        - container: VIGIE_CODE
+          description:
+            en_us: Access code for the website and VigieBar
+            fr_fr: Code d'accès au site et à VigieBar
+      ports:
+        - container: "8420"
+          description:
+            en_us: Web interface
+            fr_fr: Interface web
+      volumes:
+        - container: /data
+          description:
+            en_us: Watchlist, drawings, alarms, portfolio
+            fr_fr: Liste de suivi, dessins, alarmes, portefeuille
+
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: vigie-watchtower
+    restart: unless-stopped
+    environment:
+      TZ: "Europe/Brussels"
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "600"
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+
+x-casaos:
+  architectures:
+    - amd64
+  main: vigie
+  store_app_id: vigie
+  author: Cedwik
+  developer: Cedwik
+  category: Finance
+  icon: https://cdn.jsdelivr.net/gh/Cedwik/Vigie@main/web/icons/icon-512.png
+  index: /
+  port_map: "8420"
+  scheme: http
+  title:
+    en_us: Vigie
+    fr_fr: Vigie
+  tagline:
+    en_us: Charts, drawings and price alerts for crypto and stocks
+    fr_fr: Graphiques, dessins et alertes de prix pour cryptos et actions
+  description:
+    en_us: Personal market tracking platform with automatic updates.
+    fr_fr: Plateforme perso de suivi des marchés, mise à jour automatiquement depuis GitHub.
+  tips:
+    before_install:
+      en_us: Change VIGIE_CODE to your own access code.
+      fr_fr: Remplacez VIGIE_CODE (change-moi) par votre propre code d'accès.
