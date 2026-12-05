@@ -1050,7 +1050,27 @@ settingsDlg.addEventListener('close', () => { if (mobile()) setView('chart'); })
 
 // fermeture des dialogues
 $$('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
-$$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+// Fenêtres avec formulaire : un clic à côté ou Échap demande confirmation si un champ a été modifié.
+// « Annuler » ferme toujours sans question (choix explicite).
+function formSnap(d) {
+  return [...d.querySelectorAll('input, select, textarea')].map((e) => (e.type === 'checkbox' ? e.checked : e.value)).join('\u0001') + (d.id === 'alarmDlg' ? '|' + alarmKind : '');
+}
+['posDlg', 'alarmDlg'].forEach((id) => {
+  const d = $('#' + id), open = d.showModal.bind(d);
+  d.showModal = () => { open(); d._snap = formSnap(d); };
+  d.addEventListener('close', () => { d._snap = null; });
+});
+function tryClose(d) {
+  if (d._snap != null && formSnap(d) !== d._snap && !confirm(t('Abandonner les modifications ?'))) return;
+  d.close();
+}
+$$('dialog').forEach((d) => {
+  let downOnBackdrop = false;
+  // la fenêtre ne se ferme que si le clic commence ET finit à côté (pas en sélectionnant du texte)
+  d.addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === d; });
+  d.addEventListener('click', (e) => { if (e.target === d && downOnBackdrop) tryClose(d); downOnBackdrop = false; });
+  d.addEventListener('cancel', (e) => { if (d._snap != null && formSnap(d) !== d._snap) { e.preventDefault(); tryClose(d); } });
+});
 
 // ============================================================ indicateurs
 const IND_DEFAULT = {
@@ -1866,7 +1886,7 @@ window.vigieOpen = (sym) => { closeMenu(); $$('dialog[open]').forEach((d) => d.c
 window.vigieBack = () => {
   if (document.querySelector('.ctx')) { closeMenu(); return true; }
   if (!document.querySelector('dialog[open]') && !$('#home').hidden) { if (S.homePage) openDetail(null); else showHome(false); return true; }
-  const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
+  const d = document.querySelector('dialog[open]'); if (d) { tryClose(d); return true; }
   if (/view-(watch|alarms|port|notes|agenda)/.test(document.body.className)) { setView('chart'); return true; }
   if (S.tool !== 'cursor' || S.selected) { setTool('cursor'); S.selected = null; updateDelBtn(); scheduleDraw(); return true; }
   return false;
