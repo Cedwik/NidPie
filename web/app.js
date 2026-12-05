@@ -1648,7 +1648,7 @@ function renderHome() {
   const week = agendaEvents().filter((e) => e.t < Date.now() / 1000 + 7 * 86400);
   const none = (txt) => `<div class="h-empty">${esc(t(txt))}</div>`;
   $('#home').innerHTML = `<div class="h-wrap">
-    <div class="h-head"><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>
+    <div class="h-head"><div><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div><button class="btn" data-hact="chart">📈 ${esc(t('Graphique'))} ›</button></div>
     <div class="h-sec">${esc(t(S.watch.some((w) => w.fav) ? 'Favoris' : 'Liste de suivi'))}</div>
     <div class="h-cards">${cards || none('Votre liste est vide.')}</div>
     ${week.length ? `<div class="h-sec">${esc(t('Cette semaine'))}</div><div class="h-week">${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
@@ -1837,6 +1837,7 @@ async function drawPortDetailChart() {
 }
 async function detailAction(a, v) {
   if (a === 'back') return openDetail(null);
+  if (a === 'chart') { showHome(false); return mobile() ? setView('chart') : null; }
   if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
   if (a === 'pm') { S.phMode = v; store.set('ph_mode', v); renderHome(); return drawPortDetailChart(); }
   if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
@@ -1864,7 +1865,12 @@ async function loadHomeData() {
   }));
   renderHome();
 }
-$('#homeBtn').addEventListener('click', () => showHome($('#home').hidden));
+// « Vigie » ramène toujours à la vue d'ensemble (même depuis une page détaillée)
+$('#homeBtn').addEventListener('click', () => { if (!$('#home').hidden && S.homePage) openDetail(null); else if ($('#home').hidden) showHome(true); else { $('#home').scrollTop = 0; } });
+// les commandes du graphique (unités de temps, comparer, indicateurs…) referment l'accueil
+$('#top').addEventListener('click', (e) => {
+  if (!$('#home').hidden && e.target.closest('#tfs button, #cmpBtn, #indBtn, #layoutBtn, #notesBtn, #alarmBtn, .quote')) showHome(false);
+}, true);
 $('#home').addEventListener('click', (e) => {
   const nd = e.target.closest('[data-nd]'), nl = e.target.closest('[data-nl]');
   if (nd) { S.newsDay = +nd.dataset.nd; $('#newsBox').innerHTML = newsHtml(); return; }
