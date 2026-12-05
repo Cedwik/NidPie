@@ -4,6 +4,8 @@ services:
     image: ghcr.io/cedwik/vigie:latest
     container_name: vigie
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
       - target: 8420
         published: "8420"

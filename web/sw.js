@@ -1,5 +1,5 @@
 // Vigie — service worker : met en cache l'interface pour un lancement instantané.
-const CACHE = 'vigie-v2';
+const CACHE = 'vigie-v3';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'i18n.js', 'theme-boot.js', 'vendor/lightweight-charts.standalone.production.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -8,7 +8,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.pathname.includes('/api/') || url.pathname.includes('/download/')) return;
+  if (e.request.method !== 'GET' || url.pathname.includes('/api/') || url.pathname.includes('/download/') || url.search) return;   // jamais d'adresse avec paramètres (code d'accès) en cache
   // réseau d'abord (pour avoir les mises à jour), cache en secours
   e.respondWith(fetch(e.request).then((r) => {
     const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r;

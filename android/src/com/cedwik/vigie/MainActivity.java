@@ -53,8 +53,10 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if (base != null && sameOrigin(u, Uri.parse(base))) return false;
-                // liens externes (GitHub…) : navigateur du téléphone
-                startActivity(new Intent(Intent.ACTION_VIEW, u));
+                // liens externes (GitHub…) : navigateur du téléphone, pour les seules adresses web
+                if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                }
                 return true;
             }
 

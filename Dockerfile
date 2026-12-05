@@ -3,7 +3,7 @@ FROM rust:1-bookworm AS server
 RUN apt-get update && apt-get install -y --no-install-recommends cmake clang && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY server/ ./
-RUN cargo build --release
+RUN cargo build --release --locked
 
 # ---------------------------------------------------------------- 2) application Windows (VigieBar.exe)
 FROM rust:1-bookworm AS winbar

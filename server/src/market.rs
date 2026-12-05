@@ -175,7 +175,7 @@ impl Market {
         let candles: Vec<Candle> = rows
             .iter()
             .filter_map(|r| {
-                let r = r.as_array()?;
+                let r = r.as_array().filter(|r| r.len() >= 6)?;
                 Some(Candle {
                     time: r.first()?.as_i64()? / 1000,
                     open: f(&r[1]),
@@ -534,7 +534,11 @@ impl Market {
         let file = dir.join(&key);
         let miss = dir.join(format!("{key}.none"));
         if let Ok(b) = std::fs::read(&file) {
-            return Some((b, sniff(&std::fs::read(&file).unwrap_or_default())));
+            let mime = sniff(&b);
+            if mime == "image/svg+xml" {
+                return None;
+            }
+            return Some((b, mime));
         }
         if let Ok(m) = std::fs::metadata(&miss) {
             // on réessaie une fois par semaine
@@ -569,7 +573,8 @@ impl Market {
             if let Ok(r) = self.http.get(&u).send().await {
                 if r.status().is_success() {
                     if let Ok(b) = r.bytes().await {
-                        if b.len() > 100 {
+                        // seulement de vraies images matricielles, de taille raisonnable (jamais de SVG ni de HTML)
+                        if b.len() > 100 && b.len() < 512_000 && sniff(&b) != "image/svg+xml" {
                             let _ = std::fs::write(&file, &b);
                             let mime = sniff(&b);
                             return Some((b.to_vec(), mime));

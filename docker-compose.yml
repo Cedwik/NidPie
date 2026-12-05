@@ -6,6 +6,8 @@ services:
     image: ghcr.io/cedwik/vigie:latest
     container_name: vigie
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "8420:8420"
     environment:

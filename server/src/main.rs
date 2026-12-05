@@ -32,7 +32,7 @@ struct AppState {
     http: reqwest::Client,
     code: Arc<String>,
     /// tentatives de code ratées par adresse IP (anti force brute)
-    fails: Arc<Mutex<HashMap<IpAddr, (u32, Instant)>>>,
+    fails: Arc<Mutex<HashMap<IpAddr, Fails>>>,
 }
 
 /// Code refusé s'il est vide ou laissé à la valeur d'exemple (publique dans le dépôt).
@@ -161,7 +161,18 @@ fn version() -> String {
 
 // -------------------------------------------------------------------- authentification
 const MAX_FAILS: u32 = 10;
-const FAIL_WINDOW: Duration = Duration::from_secs(15 * 60);
+const LOCK_BASE: Duration = Duration::from_secs(15 * 60);
+const LOCK_MAX: Duration = Duration::from_secs(24 * 3600);
+
+/// Essais ratés d'une adresse IP. Chaque nouveau blocage dure deux fois plus longtemps (15 min, 30 min… 24 h).
+pub struct Fails {
+    count: u32,
+    last: Instant,
+    strikes: u32,
+}
+fn lock_time(strikes: u32) -> Duration {
+    LOCK_BASE.saturating_mul(1u32 << strikes.min(7)).min(LOCK_MAX)
+}
 
 /// Comparaison en temps constant (ne révèle pas, par sa durée, combien de caractères sont justes).
 fn same(a: &[u8], b: &[u8]) -> bool {
@@ -172,29 +183,66 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+/// Nom d'hôte accepté : adresse IP, nom local (sans point, .local, .lan, .ts.net…) ou nom listé dans VIGIE_HOSTS.
+/// Bloque le « DNS rebinding » : un site piégé qui se fait passer pour le serveur arrive avec son propre nom de domaine.
+fn host_ok(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    let h = if h.starts_with('[') {
+        h.split(']').next().unwrap_or("").trim_start_matches('[').to_string()
+    } else if h.matches(':').count() == 1 {
+        h.split(':').next().unwrap_or("").to_string()
+    } else {
+        h
+    };
+    if h.is_empty() || h.parse::<IpAddr>().is_ok() || !h.contains('.') {
+        return true;
+    }
+    if [".local", ".lan", ".home", ".internal", ".localhost", ".home.arpa", ".ts.net"].iter().any(|s| h.ends_with(s)) {
+        return true;
+    }
+    std::env::var("VIGIE_HOSTS").unwrap_or_default().split(',').any(|x| x.trim().eq_ignore_ascii_case(&h))
+}
+
 async fn auth(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, req: Request, next: Next) -> Response {
+    let host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !host_ok(host) {
+        return (StatusCode::MISDIRECTED_REQUEST, Json(json!({ "error": "nom d'hôte non autorisé (ajoutez-le à VIGIE_HOSTS)" }))).into_response();
+    }
+    let given = headers.get("x-vigie-code").and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_string();
+    // Sans code du tout : simple refus, sans compter d'essai. Sinon n'importe quelle page web
+    // (qui ne peut pas envoyer cet en-tête) pourrait faire bloquer l'utilisateur.
+    if given.is_empty() {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "code d'accès requis" }))).into_response();
+    }
     let ip = addr.ip();
     {
         let mut f = st.fails.lock().unwrap();
-        f.retain(|_, (_, t)| t.elapsed() < FAIL_WINDOW);
-        if f.get(&ip).is_some_and(|(n, _)| *n >= MAX_FAILS) {
-            return (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": "trop d'essais : réessayez dans 15 minutes" }))).into_response();
+        f.retain(|_, x| x.last.elapsed() < LOCK_MAX);
+        if let Some(x) = f.get_mut(&ip) {
+            if x.count >= MAX_FAILS {
+                if x.last.elapsed() < lock_time(x.strikes) {
+                    return (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": "trop d'essais : réessayez plus tard" }))).into_response();
+                }
+                x.strikes += 1; // blocage terminé : le prochain durera deux fois plus longtemps
+                x.count = 0;
+            }
         }
     }
-    let given = headers.get("x-vigie-code").and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_string();
     if same(given.as_bytes(), st.code.as_bytes()) {
         st.fails.lock().unwrap().remove(&ip);
-        next.run(req).await
-    } else {
-        let mut f = st.fails.lock().unwrap();
-        let e = f.entry(ip).or_insert((0, Instant::now()));
-        e.0 += 1;
-        e.1 = Instant::now();
-        if e.0 == MAX_FAILS {
-            println!("[sécurité] {ip} bloquée 15 minutes après {MAX_FAILS} codes faux");
-        }
-        (StatusCode::UNAUTHORIZED, Json(json!({ "error": "code d'accès invalide" }))).into_response()
+        return next.run(req).await;
     }
+    {
+        let mut f = st.fails.lock().unwrap();
+        let x = f.entry(ip).or_insert(Fails { count: 0, last: Instant::now(), strikes: 0 });
+        x.count += 1;
+        x.last = Instant::now();
+        if x.count == MAX_FAILS {
+            println!("[sécurité] {ip} bloquée {} min après {MAX_FAILS} codes faux", lock_time(x.strikes).as_secs() / 60);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(400)).await; // ralentit les essais en série
+    (StatusCode::UNAUTHORIZED, Json(json!({ "error": "code d'accès invalide" }))).into_response()
 }
 
 // -------------------------------------------------------------------- marché
@@ -497,7 +545,8 @@ async fn put_drawings(State(st): State<AppState>, Query(q): Query<SymQ>, Json(v)
 async fn get_telegram(State(st): State<AppState>) -> Json<Value> {
     let d = st.store.data.read().await;
     let t = &d.telegram;
-    let hint = if t.token.len() > 10 { format!("{}…{}", &t.token[..6], &t.token[t.token.len() - 4..]) } else { String::new() };
+    let ch: Vec<char> = t.token.chars().collect();
+    let hint = if ch.len() > 10 { format!("{}…{}", ch[..6].iter().collect::<String>(), ch[ch.len() - 4..].iter().collect::<String>()) } else { String::new() };
     Json(json!({ "configured": !t.token.is_empty() && !t.chat_id.is_empty(), "token_hint": hint, "chat_id": t.chat_id }))
 }
 
@@ -510,11 +559,16 @@ struct TgPut {
 async fn put_telegram(State(st): State<AppState>, Json(p): Json<TgPut>) -> Json<Value> {
     {
         let mut d = st.store.data.write().await;
-        if let Some(t) = p.token.filter(|t| !t.trim().is_empty()) {
-            d.telegram.token = t.trim().to_string();
+        // format d'un jeton Telegram : chiffres, deux-points, lettres/chiffres/_/- (il est placé dans une adresse)
+        if let Some(t) = p.token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+            if t.len() <= 100 && t.contains(':') && t.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
+                d.telegram.token = t;
+            }
         }
-        if let Some(c) = p.chat_id {
-            d.telegram.chat_id = c.trim().to_string();
+        if let Some(c) = p.chat_id.map(|c| c.trim().to_string()) {
+            if c.len() <= 32 && c.chars().all(|c| c.is_ascii_alphanumeric() || "-_@".contains(c)) {
+                d.telegram.chat_id = c;
+            }
         }
         if let Some(l) = p.lang.filter(|l| l == "fr" || l == "en") {
             d.telegram.lang = l;
@@ -534,10 +588,10 @@ async fn detect_telegram(State(st): State<AppState>) -> ApiResult {
         .get(format!("https://api.telegram.org/bot{token}/getUpdates"))
         .send()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, e.to_string()))?
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, e.without_url().to_string()))?
         .json()
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, e.without_url().to_string()))?;
     if v["ok"] != true {
         return Err(err(StatusCode::BAD_REQUEST, "jeton refusé par Telegram"));
     }
@@ -574,7 +628,7 @@ async fn send_telegram(st: &AppState, text: &str) -> Result<(), String> {
         .json(&json!({ "chat_id": tg.chat_id, "text": text, "parse_mode": "HTML" }))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.without_url().to_string())?;
     if r.status().is_success() { Ok(()) } else { Err(format!("Telegram a répondu {}", r.status())) }
 }
 
@@ -694,7 +748,17 @@ async fn alarm_loop(st: AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fmt_price, html, same, weak_code};
+    use super::{fmt_price, host_ok, html, lock_time, same, weak_code};
+    #[test]
+    fn hotes_et_blocage() {
+        for h in ["192.168.1.50:8420", "zima", "zima.local:8420", "zima.tail1234.ts.net", "[fe80::1]:8420", "localhost:8420"] {
+            assert!(host_ok(h), "{h}");
+        }
+        assert!(!host_ok("evil.example.com") && !host_ok("evil.example.com:8420") && !host_ok("192.168.1.50.evil.com"));
+        assert_eq!(lock_time(0).as_secs(), 900);
+        assert_eq!(lock_time(1).as_secs(), 1800);
+        assert_eq!(lock_time(30).as_secs(), 86400);
+    }
     #[test]
     fn securite() {
         assert!(same(b"abc123", b"abc123"));

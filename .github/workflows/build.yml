@@ -29,7 +29,7 @@ jobs:
           workspaces: vigiebar
       - name: Compilation
         working-directory: vigiebar
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: Préparation
         shell: pwsh
         run: Copy-Item vigiebar/target/release/vigiebar.exe VigieBar.exe

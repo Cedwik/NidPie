@@ -8,6 +8,7 @@ La revue du code suit les classes d'attaque de la méthode open source de Cloudf
 
 Limites :
 - Rien n'a été testé sur le Zima réel, ni sur un vrai téléphone ou un vrai PC Windows.
+- Le nouveau conteneur (utilisateur sans privilèges) a été construit par GitHub, mais son démarrage n'a pas pu être testé ici.
 - La procédure complète de la méthode (six phases, agents vérificateurs indépendants, registre de couverture) n'a pas été déroulée. Il s'agit d'une revue approfondie faite par une seule personne, pas d'une certification.
 
 Personne à protéger : vous (un seul utilisateur, un seul code d'accès). Attaquants envisagés : un appareil ou une personne sur votre réseau local, une page web malveillante ouverte sur un de vos appareils, une appli Android malveillante sur votre téléphone, et la chaîne de publication (GitHub, actions tierces).
@@ -32,6 +33,21 @@ Personne à protéger : vous (un seul utilisateur, un seul code d'accès). Attaq
 | 14 | Faible | Messages Telegram : un nom comme « Procter & Gamble » cassait le format HTML, et l'alerte n'était jamais envoyée. | Texte échappé avant l'envoi. |
 | 15 | Info | La détection de la conversation Telegram pouvait retenir un groupe. | Seules les conversations privées sont retenues. |
 
+### Deuxième passe (tests offensifs sur un serveur local)
+
+| # | Gravité | Problème | Correction |
+|---|---|---|---|
+| 16 | Moyenne | Le blocage anti force brute pouvait être retourné contre vous : n'importe quelle page web ouverte sur un de vos appareils pouvait envoyer 10 requêtes sans code vers le serveur et vous bloquer l'accès. | Une requête sans code est refusée sans être comptée. Un navigateur ne peut pas envoyer l'en-tête du code depuis un autre site. |
+| 17 | Moyenne | « DNS rebinding » : un site piégé pouvait se faire passer pour le serveur aux yeux du navigateur et tenter des codes. | L'API n'accepte que les noms d'hôte locaux : adresse IP, nom sans point, `.local`, `.lan`, `.ts.net`… Tout autre nom doit être listé dans la variable `VIGIE_HOSTS`. |
+| 18 | Faible | Avec un code court, 10 essais toutes les 15 minutes finissaient par aboutir (un code à 4 chiffres tombait en une dizaine de jours). | Chaque blocage dure deux fois plus longtemps que le précédent (15 min, 30 min… jusqu'à 24 h), et chaque essai raté est ralenti. |
+| 19 | Faible | Un jeton Telegram contenant un caractère accentué faisait planter l'écran des réglages à chaque ouverture. | Découpe corrigée, et le format du jeton et de l'identifiant de conversation est vérifié. |
+| 20 | Faible | En cas d'erreur réseau, le message d'erreur pouvait contenir l'adresse Telegram complète, jeton compris (réponse et journaux). | Adresse retirée des messages d'erreur. |
+| 21 | Faible | Le fichier de données (qui contient le jeton Telegram) était lisible par tous les comptes du Zima. | Droits réduits au seul propriétaire (600). |
+| 22 | Faible | Un logo renvoyé au format SVG ou HTML aurait été servi tel quel depuis le site. | Seules les images PNG, JPEG et WebP de moins de 500 ko sont acceptées. |
+| 23 | Info | Divers : adresse avec code mise en cache par le site installé, liens externes non filtrés dans l'appli Android, construction sans verrouillage strict des versions de bibliothèques. | Corrigés (`--locked`, schémas http/https seulement, pas de cache des adresses à paramètres, `no-new-privileges` sur le conteneur). |
+
+Tests passés sans faille : traversée de dossiers (`../`), JSON invalide ou de mauvais type, nombres infinis, corps de 3 Mo (refusé), préflight CORS, symboles géants. Aucun plantage du serveur.
+
 Vérifications sans problème :
 - Pas d'injection de code dans le site : tous les textes venant du serveur ou de Yahoo sont échappés.
 - Pas de traversée de dossiers : les fichiers sont servis par `tower-http`.
@@ -44,7 +60,8 @@ Vérifications sans problème :
 
 1. **HTTP en clair sur le réseau local** : le code d'accès circule en clair sur votre Wi-Fi. Hors de chez vous, utilisez l'adresse HTTPS de Tailscale (`tailscale serve`). **N'ouvrez jamais le port 8420 sur votre box.**
 2. **Watchtower** a accès à Docker, ce qui équivaut à un accès administrateur du Zima, et installe automatiquement ce qui est publié depuis GitHub. **Protégez votre compte GitHub par la double authentification.**
-3. **Un seul code pour tout** (pas de comptes séparés). Choisissez un code d'au moins 8 caractères.
-4. **VigieBar** garde le code en clair dans `%APPDATA%\VigieBar\config.json`, lisible uniquement par votre session Windows.
-5. L'**ancienne clé Android** reste lisible dans l'historique Git : désinstallez toute version de Vigie.apk antérieure à cet audit.
-6. Les images Docker de base (`rust`, `debian`) ne sont pas épinglées par empreinte. Elles viennent des images officielles et sont mises à jour à chaque construction.
+3. Derrière `tailscale serve` ou un proxy, tous les visiteurs partagent la même adresse IP vue par le serveur : un blocage les touche tous.
+4. **Un seul code pour tout** (pas de comptes séparés). Choisissez un code d'au moins 8 caractères.
+5. **VigieBar** garde le code en clair dans `%APPDATA%\VigieBar\config.json`, lisible uniquement par votre session Windows.
+6. L'**ancienne clé Android** reste lisible dans l'historique Git : désinstallez toute version de Vigie.apk antérieure à cet audit.
+7. Les images Docker de base (`rust`, `debian`) ne sont pas épinglées par empreinte. Elles viennent des images officielles et sont mises à jour à chaque construction.

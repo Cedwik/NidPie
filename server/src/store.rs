@@ -163,6 +163,12 @@ impl Store {
         if let Ok(json) = serde_json::to_string_pretty(&*data) {
             let tmp = self.path.with_extension("json.tmp");
             if std::fs::write(&tmp, json).is_ok() {
+                // le fichier contient le jeton Telegram : lisible par le seul propriétaire
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+                }
                 let _ = std::fs::rename(&tmp, &self.path);
             }
         }

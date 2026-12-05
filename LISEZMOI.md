@@ -111,7 +111,7 @@ Téléchargez **Vigie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Rel
 
 ## Sécurité
 
-Voir [SECURITE.md](SECURITE.md). En bref : n'ouvrez pas le port 8420 sur votre box (utilisez Tailscale), choisissez un code d'au moins 8 caractères, et protégez votre compte GitHub par la double authentification.
+Voir [SECURITE.md](SECURITE.md). En bref : n'ouvrez pas le port 8420 sur votre box (utilisez Tailscale), choisissez un code d'au moins 8 caractères, et protégez votre compte GitHub par la double authentification. Si vous accédez au site par un nom de domaine à vous (autre que `.local`, `.lan` ou `.ts.net`), ajoutez-le dans la variable `VIGIE_HOSTS` du conteneur.
 
 ## Raccourcis du site (ordinateur)
 
