@@ -109,6 +109,15 @@ Téléchargez **Vigie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Rel
 - **Historique** : un graphique de la valeur totale. « Réel » se remplit d'un point par jour, enregistré par le serveur. « Simulation » montre ce qu'aurait valu votre portefeuille actuel dans le passé. Périodes : 1M, 3M, 1A ou Tout.
 - **Agenda des actions suivies** : prochaines publications de résultats (avec le bénéfice par action attendu), dates de détachement et de versement des dividendes, dividende annuel et rendement. Un appui sur une ligne ouvre l'action.
 
+## Actualité
+
+Sur la page d'accueil (clic sur « Vigie »), un résumé jour par jour des 7 derniers jours :
+- **En bref** : les 3 sujets les plus repris de la journée, puis le détail avec un lien vers chaque article.
+- Un sujet couvert par plusieurs sources passe devant, et les symboles de votre liste qu'il concerne sont indiqués.
+- **Sources** : Réserve fédérale, BCE, SEC (communiqués officiels), MarketWatch, BBC Business, Le Monde Économie, Les Echos, L'Echo et CoinDesk. Le serveur les lit toutes les 30 minutes et garde 14 jours d'archives.
+- **Toutes les langues / Ma langue** : choix enregistré sur chaque appareil.
+- Aucun texte n'est réécrit : titres et résumés sont ceux des sources.
+
 ## Sécurité
 
 Voir [SECURITE.md](SECURITE.md). En bref : n'ouvrez pas le port 8420 sur votre box (utilisez Tailscale), choisissez un code d'au moins 8 caractères, et protégez votre compte GitHub par la double authentification. Si vous accédez au site par un nom de domaine à vous (autre que `.local`, `.lan` ou `.ts.net`), ajoutez-le dans la variable `VIGIE_HOSTS` du conteneur.

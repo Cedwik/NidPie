@@ -2,6 +2,7 @@
 //! Sert le site web, stocke liste de suivi / dessins / alarmes, surveille les prix
 //! et envoie les alertes sur Telegram.
 mod market;
+mod news;
 mod store;
 
 use axum::{
@@ -26,6 +27,7 @@ use tower_http::{compression::CompressionLayer, services::{ServeDir, ServeFile},
 
 #[derive(Clone)]
 struct AppState {
+    news: Arc<news::News>,
     data_dir: Arc<String>,
     store: Arc<Store>,
     market: Arc<Market>,
@@ -80,7 +82,10 @@ async fn main() {
         }
     };
 
+    let news_store = Arc::new(news::News::open(&data_dir));
+    news::spawn_loop(news_store.clone(), mock);
     let state = AppState {
+        news: news_store,
         data_dir: Arc::new(data_dir.clone()),
         store: store.clone(),
         market: Arc::new(Market::new(mock)),
@@ -97,6 +102,7 @@ async fn main() {
         .route("/portfolio", get(get_portfolio).put(put_portfolio))
         .route("/portfolio/history", get(portfolio_history))
         .route("/calendar", get(calendar))
+        .route("/news", get(get_news))
         .route("/notes", get(get_note).put(put_note))
         .route("/search", get(search))
         .route("/candles", get(candles))
@@ -502,6 +508,30 @@ async fn calendar(State(st): State<AppState>, Query(q): Query<CalQ>) -> Json<Val
         .collect();
     let futs = syms.iter().map(|s| st.market.calendar(s));
     Json(json!(futures_util::future::join_all(futs).await))
+}
+
+#[derive(Deserialize)]
+struct NewsQ {
+    #[serde(default)]
+    days: Option<i64>,
+    /// décalage horaire du navigateur en minutes (pour couper les journées à minuit local)
+    #[serde(default)]
+    tz: Option<i64>,
+    /// "fr" ou "en" pour une seule langue ; absent = toutes
+    #[serde(default)]
+    lang: Option<String>,
+}
+async fn get_news(State(st): State<AppState>, Query(q): Query<NewsQ>) -> Json<Value> {
+    let watch: Vec<(String, Vec<String>)> = st.store.data.read().await.watchlist.iter().map(|w| (w.symbol.clone(), news::keys_for(&w.symbol, &w.name))).collect();
+    let days = q.days.unwrap_or(7).clamp(1, 14);
+    let tz = q.tz.unwrap_or(60).clamp(-14 * 60, 14 * 60) * 60;
+    let mut items = st.news.items.lock().unwrap().clone();
+    if let Some(l) = q.lang.as_deref().filter(|l| *l == "fr" || *l == "en") {
+        items.retain(|i| i.lang == l);
+    }
+    let digest = news::digest(&items, &watch, days, tz, 12);
+    let status = st.news.status.lock().unwrap().clone();
+    Json(json!({ "days": digest, "sources": status }))
 }
 
 async fn get_note(State(st): State<AppState>, Query(q): Query<SymQ>) -> Json<Value> {

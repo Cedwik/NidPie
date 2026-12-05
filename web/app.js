@@ -1517,6 +1517,49 @@ $('#cmpBtn').addEventListener('click', () => {
   $('#searchInput').placeholder = 'Comparer avec : bitcoin, NVDA, or, S&P 500…';
 });
 
+// ============================================================ actualités
+S.newsLang = store.get('news_lang', 'all');
+S.newsDay = 0;
+let newsData = { at: 0, key: '', days: [], sources: [] };
+async function loadNews(force) {
+  const key = S.newsLang;
+  if (!force && newsData.key === key && Date.now() - newsData.at < 600e3) return;
+  const q = `/news?days=7&tz=${-new Date().getTimezoneOffset()}` + (S.newsLang === 'all' ? '' : `&lang=${S.newsLang}`);
+  try { const r = await api(q); newsData = { at: Date.now(), key, days: r.days, sources: r.sources }; } catch { newsData.days = []; }
+}
+function dayLabel(iso, i) {
+  if (i === 0 && iso === new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10)) return t("Aujourd'hui");
+  const d = new Date(iso + 'T12:00:00');
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return t('Hier');
+  return d.toLocaleDateString(LOC, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+function newsHtml() {
+  const days = newsData.days;
+  const langSel = `<div class="seg small-seg" id="newsLang">
+      <button data-nl="all" class="${S.newsLang === 'all' ? 'active' : ''}">${esc(t('Toutes les langues'))}</button>
+      <button data-nl="${LANG}" class="${S.newsLang === LANG ? 'active' : ''}">${esc(t('Ma langue'))}</button></div>`;
+  if (!days.length) {
+    return `<div class="n-head">${langSel}</div><div class="h-box"><div class="h-empty">${esc(t("Pas encore d'actualités : le serveur lit les sources toutes les 30 minutes."))}${S.newsLang !== 'all' ? ' ' + esc(t('Essayez « Toutes les langues ».')) : ''}</div></div>`;
+  }
+  const di = Math.min(S.newsDay, days.length - 1);
+  const day = days[di];
+  const chips = days.map((d, i) => `<button data-nd="${i}" class="${i === di ? 'active' : ''}">${esc(dayLabel(d.date, i))}</button>`).join('');
+  const top = day.stories.slice(0, 3);
+  const brief = `<div class="n-brief"><b>${esc(t('En bref'))}</b> · ${esc(t('{0} articles lus, les sujets les plus repris :', day.count))}<ul>${top.map((s) => `<li>${esc(s.title)}</li>`).join('')}</ul></div>`;
+  const items = day.stories.map((s) => `<article class="n-item">
+      <div class="n-meta">${new Date(s.ts * 1000).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })} · ${s.sources.map(([n, l]) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer" class="n-src ${s.kind}">${esc(n)}</a>`).join('')}${s.sources.length > 1 ? `<span class="n-multi">${esc(t('{0} sources', s.sources.length))}</span>` : ''}</div>
+      <a class="n-title" href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>
+      ${s.desc ? `<p class="n-desc">${esc(s.desc)}</p>` : ''}
+      ${s.symbols.length ? `<div class="n-tags">${s.symbols.map((x) => `<button data-sym="${esc(x)}">${logoHtml(x, 'sm')} ${esc(shortSym(x))}</button>`).join('')}</div>` : ''}
+    </article>`).join('');
+  const ok = newsData.sources.filter((x) => x.ok).length;
+  const off = newsData.sources.filter((x) => !x.ok && x.error);
+  return `<div class="n-head"><div class="seg small-seg n-days">${chips}</div>${langSel}</div>
+    ${brief}<div class="h-box n-list">${items}</div>
+    <p class="small dim">${esc(t('Sources : {0} sur {1} accessibles', ok, newsData.sources.length))} (${newsData.sources.map((x) => esc(x.name) + (x.ok ? '' : ' ✕')).join(', ')})${off.length ? '' : ''}. ${esc(t('Sélection automatique : un sujet repris par plusieurs sources passe devant. Aucun texte n\'est réécrit.'))}</p>`;
+}
+
 // ============================================================ accueil (vue d'ensemble)
 const sparks = {};   // symbole -> { at, vals }
 function showHome(on = true) {
@@ -1550,11 +1593,13 @@ function renderHome() {
   for (const p of S.positions) { const q = S.quotes[p.symbol]; const v = q ? toEur(p.qty * q.price, q.currency) : null; if (v != null) { total += v; n++; } }
   const act = S.alarms.filter((a) => a.active);
   const ev = agendaEvents().slice(0, 5);
+  const week = agendaEvents().filter((e) => e.t < Date.now() / 1000 + 7 * 86400);
   const none = (txt) => `<div class="h-empty">${esc(t(txt))}</div>`;
   $('#home').innerHTML = `<div class="h-wrap">
     <div class="h-head"><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>
     <div class="h-sec">${esc(t(S.watch.some((w) => w.fav) ? 'Favoris' : 'Liste de suivi'))}</div>
     <div class="h-cards">${cards || none('Votre liste est vide.')}</div>
+    ${week.length ? `<div class="h-sec">${esc(t('Cette semaine'))}</div><div class="h-week">${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
     <div class="h-sec">${esc(t("Aujourd'hui"))}</div>
     <div class="h-grid">
       <div class="h-box"><h3>${esc(t('Plus fortes hausses'))}</h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>
@@ -1562,9 +1607,12 @@ function renderHome() {
       <div class="h-box"><h3>${esc(t('Portefeuille'))}<button data-go="port">${esc(t('Ouvrir'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>` : none('Aucune position.')}</div>
       <div class="h-box"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-go="alarms">${esc(t('Ouvrir'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>
       <div class="h-box"><h3>${esc(t('Agenda'))}<button data-go="agenda">${esc(t('Ouvrir'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>
-    </div></div>`;
+    </div>
+    <div class="h-sec">${esc(t('Actualité'))}</div>
+    <div id="newsBox">${newsHtml()}</div></div>`;
 }
 async function loadHomeData() {
+  loadNews().then(renderHome);
   refreshQuotes().then(renderHome);
   loadAgenda().then(renderHome).catch(() => {});
   await Promise.all(homeFavs().map(async (w) => {
@@ -1575,6 +1623,10 @@ async function loadHomeData() {
 }
 $('#homeBtn').addEventListener('click', () => showHome($('#home').hidden));
 $('#home').addEventListener('click', (e) => {
+  const nd = e.target.closest('[data-nd]'), nl = e.target.closest('[data-nl]');
+  if (nd) { S.newsDay = +nd.dataset.nd; $('#newsBox').innerHTML = newsHtml(); return; }
+  if (nl) { S.newsLang = nl.dataset.nl; store.set('news_lang', S.newsLang); S.newsDay = 0; loadNews(true).then(() => { $('#newsBox').innerHTML = newsHtml(); }); return; }
+  if (e.target.closest('a[href]')) return;   // lien d'article : nouvel onglet
   const go = e.target.closest('[data-go]'), sym = e.target.closest('[data-sym]');
   if (go) { showHome(false); if (mobile()) setView(go.dataset.go); else showTab(go.dataset.go); }
   else if (sym) { loadSymbol(sym.dataset.sym); if (mobile()) setView('chart'); }

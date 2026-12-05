@@ -59,6 +59,10 @@ const EN = {
   'Accueil': 'Home', "Vue d'ensemble": 'Overview', 'Favoris': 'Favorites', '30 jours': '30 days', "Aujourd'hui": 'Today', 'Plus fortes hausses': 'Top gainers', 'Plus fortes baisses': 'Top losers',
   'Aucune hausse pour le moment.': 'No gainers right now.', 'Aucune baisse pour le moment.': 'No losers right now.', 'Ouvrir': 'Open', 'Alarmes actives': 'Active alerts', 'Agenda': 'Calendar',
   'Affichage': 'Display', "Si une mise à jour ne s'affiche pas (ancien logo, bouton sans effet), rechargez tout le site :": 'If an update does not show (old logo, button not working), reload the whole site:', 'Recharger complètement': 'Full reload',
+  'Cette semaine': 'This week', 'Actualité': 'News', 'Hier': 'Yesterday', 'Toutes les langues': 'All languages', 'Ma langue': 'My language', 'En bref': 'In brief',
+  "Pas encore d'actualités : le serveur lit les sources toutes les 30 minutes.": 'No news yet: the server reads the sources every 30 minutes.', 'Essayez « Toutes les langues ».': 'Try "All languages".',
+  "Sélection automatique : un sujet repris par plusieurs sources passe devant. Aucun texte n'est réécrit.": 'Automatic selection: a story covered by several sources comes first. No text is rewritten.',
+  '{0} articles lus, les sujets les plus repris :': '{0} articles read, the most covered stories:', '{0} sources': '{0} sources', 'Sources : {0} sur {1} accessibles': 'Sources: {0} of {1} reachable',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
   'Enregistré ✓': 'Saved ✓', '⚠ non enregistré': '⚠ not saved',
