@@ -790,6 +790,7 @@ async function refreshQuotes() {
     updateHeaderQuote();
     if (S.sort !== 'manual' && !dragW) renderWatch();
     if (!$('#portPanel').hidden) renderPortfolio();
+    if (!$('#home').hidden) renderHome();
   } catch {}
 }
 function updateHeaderQuote() {
@@ -1563,6 +1564,7 @@ function newsHtml() {
 // ============================================================ accueil (vue d'ensemble)
 const sparks = {};   // symbole -> { at, vals }
 function showHome(on = true) {
+  if (!on) S.homePage = null;
   $('#home').hidden = !on;
   if (on) { closeMenu(); document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes', 'view-agenda'); renderHome(); loadHomeData(); }
   else scheduleDraw();
@@ -1574,8 +1576,10 @@ function sparkSvg(vals) {
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--${vals[vals.length - 1] >= vals[0] ? 'up' : 'down'})" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function homeFavs() { const f = S.watch.filter((w) => w.fav); return (f.length ? f : S.watch).slice(0, 8); }
+S.homePage = null;
 function renderHome() {
   if ($('#home').hidden) return;
+  if (S.homePage) return renderDetail();
   const pc = (q) => (q ? `<span class="${q.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(q.change_pct)}</span>` : '');
   const cards = homeFavs().map((w) => {
     const q = S.quotes[w.symbol];
@@ -1602,15 +1606,199 @@ function renderHome() {
     ${week.length ? `<div class="h-sec">${esc(t('Cette semaine'))}</div><div class="h-week">${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
     <div class="h-sec">${esc(t("Aujourd'hui"))}</div>
     <div class="h-grid">
-      <div class="h-box"><h3>${esc(t('Plus fortes hausses'))}</h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>
-      <div class="h-box"><h3>${esc(t('Plus fortes baisses'))}</h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>
-      <div class="h-box"><h3>${esc(t('Portefeuille'))}<button data-go="port">${esc(t('Ouvrir'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>` : none('Aucune position.')}</div>
-      <div class="h-box"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-go="alarms">${esc(t('Ouvrir'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>
-      <div class="h-box"><h3>${esc(t('Agenda'))}<button data-go="agenda">${esc(t('Ouvrir'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>
+      <div class="h-box" data-page="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>
+      <div class="h-box" data-page="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>
+      <div class="h-box" data-page="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${portDay().eur >= 0 ? '+' : ''}${fmt(portDay().eur, 2)} € ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>
+      <div class="h-box" data-page="alarms"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-page="alarms">${esc(t('Détails'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>
+      <div class="h-box" data-page="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>
     </div>
     <div class="h-sec">${esc(t('Actualité'))}</div>
     <div id="newsBox">${newsHtml()}</div></div>`;
 }
+// ---------------------------------------------------------- pages détaillées de l'accueil
+function portDay() {
+  let eur = 0, n = 0;
+  for (const p of S.positions) {
+    const q = S.quotes[p.symbol]; if (!q) continue;
+    const v = toEur(p.qty * q.price, q.currency); if (v == null) continue;
+    eur += v * q.change_pct / (100 + q.change_pct); n++;
+  }
+  return { eur, n };
+}
+function deltaOf(q) { return q.price * q.change_pct / (100 + q.change_pct); }
+let hpChart = null, hpSeries = null;
+function openDetail(page) {
+  if (hpChart) { hpChart.remove(); hpChart = null; }
+  if (page && page.startsWith('market')) { S.marketFilter = page.split(':')[1] || 'all'; page = 'market'; }
+  S.homePage = page;
+  $('#home').scrollTop = 0;
+  renderHome();
+  if (page === 'market') loadSparks(S.watch.slice(0, 40)).then(renderHome);
+  if (page === 'port') { loadPortHistory().then(() => { renderHome(); drawPortDetailChart(); }); }
+  if (page === 'agenda') loadAgenda(true).then(renderHome);
+  if (page === 'alarms') loadAlarms().then(renderHome);
+}
+async function loadSparks(list) {
+  await Promise.all(list.map(async (w) => {
+    if (sparks[w.symbol] && Date.now() - sparks[w.symbol].at < 600e3) return;
+    try { const c = await api(`/candles?symbol=${encodeURIComponent(w.symbol)}&tf=1d`); sparks[w.symbol] = { at: Date.now(), vals: c.candles.slice(-30).map((k) => k.close) }; } catch {}
+  }));
+}
+function detailHead(title, sub = '', extra = '') {
+  return `<div class="hd-head"><button class="hd-back" data-hact="back">‹ ${esc(t("Vue d'ensemble"))}</button>
+    <div class="hd-title"><h1>${esc(title)}</h1>${sub ? `<span class="dim small">${sub}</span>` : ''}</div>${extra}</div>`;
+}
+const pcs = (v) => `<span class="${v >= 0 ? 'up' : 'down'}">${fmtPct(v)}</span>`;
+function renderDetail() {
+  const p = S.homePage;
+  const none = (txt) => `<div class="h-empty">${esc(t(txt))}</div>`;
+  const wrap = (html) => { $('#home').innerHTML = `<div class="h-wrap hd">${html}</div>`; };
+
+  if (p === 'market') {
+    const all = S.watch.filter((w) => S.quotes[w.symbol]).sort((a, b) => S.quotes[b.symbol].change_pct - S.quotes[a.symbol].change_pct);
+    const up = all.filter((w) => S.quotes[w.symbol].change_pct > 0), down = all.filter((w) => S.quotes[w.symbol].change_pct < 0);
+    const list = S.marketFilter === 'up' ? up : S.marketFilter === 'down' ? [...down].reverse() : all;
+    const avg = all.length ? all.reduce((x, w) => x + S.quotes[w.symbol].change_pct, 0) / all.length : 0;
+    const best = all[0], worst = all[all.length - 1];
+    const seg = `<div class="seg small-seg">${[['all', 'Tous'], ['up', 'Hausses'], ['down', 'Baisses']].map(([k, l]) => `<button data-hact="mf" data-v="${k}" class="${S.marketFilter === k ? 'active' : ''}">${esc(t(l))}</button>`).join('')}</div>`;
+    wrap(detailHead(t('Le marché aujourd\'hui'), esc(t('Votre liste de suivi, variation sur 24 h (cryptos) ou sur la séance (actions)')), seg) + `
+      <div class="hd-stats">
+        <div><span>${esc(t('En hausse'))}</span><b class="up">${up.length}</b></div>
+        <div><span>${esc(t('En baisse'))}</span><b class="down">${down.length}</b></div>
+        <div><span>${esc(t('Variation moyenne'))}</span><b>${pcs(avg)}</b></div>
+        ${best ? `<div><span>${esc(t('Meilleur'))}</span><b>${esc(shortSym(best.symbol))} ${pcs(S.quotes[best.symbol].change_pct)}</b></div>` : ''}
+        ${worst && worst !== best ? `<div><span>${esc(t('Moins bon'))}</span><b>${esc(shortSym(worst.symbol))} ${pcs(S.quotes[worst.symbol].change_pct)}</b></div>` : ''}
+      </div>
+      <div class="h-box hd-table">
+        <div class="hd-row hd-th"><span>${esc(t('Symbole'))}</span><span>${esc(t('30 jours'))}</span><span>${esc(t('Prix'))}</span><span>${esc(t('Var.'))}</span><span>%</span></div>
+        ${list.map((w) => { const q = S.quotes[w.symbol]; const d = deltaOf(q); return `<button class="hd-row" data-sym="${esc(w.symbol)}">
+          <span class="w-sym">${logoHtml(w.symbol)}<span class="hd-n"><b>${esc(shortSym(w.symbol))}</b><small>${esc(w.name)}</small></span></span>
+          <span>${sparkSvg(sparks[w.symbol]?.vals)}</span>
+          <span>${fmtShort(q.price)} ${esc(curSym(q.currency))}</span>
+          <span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : '−'}${fmtShort(Math.abs(d))}</span>
+          <span>${pcs(q.change_pct)}</span></button>`; }).join('') || none('Aucun symbole dans cette catégorie.')}
+      </div>`);
+    return;
+  }
+
+  if (p === 'port') {
+    const rows = S.positions.map((pos) => {
+      const q = S.quotes[pos.symbol]; const cur = q?.currency || '';
+      const v = q ? toEur(pos.qty * q.price, cur) : null;
+      const day = q && v != null ? v * q.change_pct / (100 + q.change_pct) : null;
+      const cost = pos.cost ? toEur(pos.cost * pos.qty, cur) : null;
+      return { pos, q, cur, v, day, gain: v != null && cost != null ? v - cost : null, gainPct: v != null && cost ? (v / cost - 1) * 100 : null };
+    });
+    const total = rows.reduce((x, r) => x + (r.v || 0), 0);
+    const day = portDay();
+    const withCost = rows.filter((r) => r.gain != null);
+    const gain = withCost.reduce((x, r) => x + r.gain, 0), cost = withCost.reduce((x, r) => x + (r.v - r.gain), 0);
+    const top = `<div class="hd-stats">
+        <div><span>${esc(t('Valeur totale'))}</span><b>${fmt(total, 2)} €</b></div>
+        <div><span>${esc(t("Aujourd'hui"))}</span><b class="${day.eur >= 0 ? 'up' : 'down'}">${day.eur >= 0 ? '+' : ''}${fmt(day.eur, 2)} € ${total ? '(' + fmtPct(day.eur / (total - day.eur) * 100) + ')' : ''}</b></div>
+        ${withCost.length ? `<div><span>${esc(t('Gain depuis l\'achat'))}</span><b class="${gain >= 0 ? 'up' : 'down'}">${gain >= 0 ? '+' : ''}${fmt(gain, 2)} € (${fmtPct(gain / cost * 100)})</b></div>` : ''}
+        <div><span>${esc(t('Positions'))}</span><b>${rows.length}</b></div>
+      </div>`;
+    const seg = `<div class="seg small-seg" id="hpMode"><button data-hact="pm" data-v="real" class="${S.phMode === 'real' ? 'active' : ''}">${esc(t('Réel'))}</button><button data-hact="pm" data-v="sim" class="${S.phMode === 'sim' ? 'active' : ''}">${esc(t('Simulation'))}</button></div>
+      <div class="seg small-seg">${[[30, '1M'], [90, '3M'], [365, '1A'], [0, 'Tout']].map(([v, l]) => `<button data-hact="pp" data-v="${v}" class="${S.phPer === v ? 'active' : ''}">${esc(t(l))}</button>`).join('')}</div>`;
+    const table = `<div class="h-box hd-table port">
+        <div class="hd-row hd-th"><span>${esc(t('Symbole'))}</span><span>${esc(t('Quantité'))}</span><span>${esc(t('Valeur'))}</span><span>${esc(t("Aujourd'hui"))}</span><span>${esc(t('Gain'))}</span><span>${esc(t('Part'))}</span></div>
+        ${rows.map((r) => `<button class="hd-row" data-sym="${esc(r.pos.symbol)}">
+          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b><small>${r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…'}${r.pos.note ? ' · ' + esc(r.pos.note) : ''}</small></span></span>
+          <span>${fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0)}</span>
+          <span>${r.v != null ? fmt(r.v, 2) + ' €' : '…'}</span>
+          <span class="${(r.day || 0) >= 0 ? 'up' : 'down'}">${r.day != null ? (r.day >= 0 ? '+' : '') + fmt(r.day, 2) + ' €' : ''}</span>
+          <span class="${(r.gain || 0) >= 0 ? 'up' : 'down'}">${r.gain != null ? (r.gain >= 0 ? '+' : '') + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t('prix d\'achat ?')) + '</small>'}</span>
+          <span><span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}</span></button>`).join('') || none('Aucune position.')}
+      </div>
+      <div class="row"><button class="btn" data-hact="manage">${esc(t('Gérer les positions'))}</button></div>`;
+    if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
+      $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
+    }
+    wrap(detailHead(t('Portefeuille'), esc(t('Valeurs converties en euros'))) + `<div id="hpTop">${top}</div>
+      <div class="h-box hd-chartbox"><div class="ph-bar" id="hpSeg">${seg}</div><div id="hpChart"></div><p id="hpNote" class="small dim ph-note"></p></div>
+      <div id="hpBottom">${table}</div>`);
+    drawPortDetailChart();
+    return;
+  }
+
+  if (p === 'alarms') {
+    const act = S.alarms.filter((a) => a.active), done = S.alarms.filter((a) => !a.active).sort((a, b) => (b.triggered_at || 0) - (a.triggered_at || 0));
+    const dist = (a) => {
+      const q = S.quotes[a.symbol]; if (!q) return '';
+      if (a.kind === 'pct') return `${esc(t('Variation actuelle'))} ${pcs(q.change_pct)} · ${esc(t('seuil'))} ±${String(a.pct).replace('.', LANG === 'fr' ? ',' : '.')} %`;
+      const gap = (a.price / q.price - 1) * 100;
+      const prog = Math.max(0, Math.min(100, 100 - Math.abs(gap) * 10));
+      return `${esc(t('Prix actuel'))} ${fmtShort(q.price)} ${esc(curSym(q.currency))} · ${esc(t('encore {0}', fmtPct(gap)))}<span class="hd-bar wide"><i style="width:${prog}%"></i></span>`;
+    };
+    const item = (a) => `<div class="hd-alarm ${a.active ? '' : 'done'}">
+        <button class="w-sym" data-sym="${esc(a.symbol)}">${logoHtml(a.symbol)}<span class="hd-n"><b>${esc(shortSym(a.symbol))}</b><small>${esc(a.name)}</small></span></button>
+        <div class="hd-ac"><div>${alarmCond(a)}</div><div class="small dim">${a.active ? dist(a) : esc(t('Déclenchée le {0} à {1}', new Date(a.triggered_at * 1000).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }), fmt(a.triggered_price)))}${a.note ? ' · 📝 ' + esc(a.note) : ''}</div></div>
+        <div class="hd-btns">${a.active ? '' : `<button class="btn tiny" data-hact="re" data-v="${a.id}">↻ ${esc(t('Réactiver'))}</button>`}<button class="btn tiny" data-hact="del" data-v="${a.id}">✕</button></div></div>`;
+    wrap(detailHead(t('Alarmes'), esc(t('{0} actives, {1} déclenchées', act.length, done.length)), `<button class="btn primary" data-hact="newalarm">＋ ${esc(t('Nouvelle alarme'))}</button>`) + `
+      <div class="h-sec">${esc(t('Actives'))}</div><div class="h-box">${act.map(item).join('') || none('Aucune alarme.')}</div>
+      ${done.length ? `<div class="h-sec">${esc(t('Déclenchées'))}</div><div class="h-box">${done.map(item).join('')}</div>` : ''}`);
+    return;
+  }
+
+  if (p === 'agenda') {
+    const ev = agendaEvents();
+    const rel = (ts) => { const d = Math.round((ts - Date.now() / 1000) / 86400); return d <= 0 ? t("aujourd'hui") : d === 1 ? t('demain') : t('dans {0} j', d); };
+    const icon = { earn: '📊', div: '💶', pay: '💰' };
+    let month = '';
+    const list = ev.map((e) => {
+      const m = new Date(e.t * 1000).toLocaleDateString(LOC, { month: 'long', year: 'numeric' });
+      const head = m !== month ? `<div class="hd-month">${esc(m)}</div>` : ''; month = m;
+      return head + `<button class="hd-ev ${e.kind}" data-sym="${esc(e.sym)}"><span class="hd-date"><b>${new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' })}</b><small>${esc(rel(e.t))}</small></span>
+        <span class="w-sym">${logoHtml(e.sym)}<b>${esc(shortSym(e.sym))}</b></span><span class="hd-evt">${icon[e.kind]} ${esc(e.txt)}</span></button>`;
+    }).join('');
+    const divs = agenda.data.filter((c) => c.dividend_rate || c.last_dividends?.length);
+    wrap(detailHead(t('Agenda'), esc(t('Actions de votre liste et de votre portefeuille'))) + `
+      <div class="hd-cols">
+        <div><div class="h-sec">${esc(t('À venir'))}</div><div class="h-box">${list || none('Aucun évènement à venir pour les actions de votre liste.')}</div></div>
+        <div><div class="h-sec">${esc(t('Dividendes'))}</div><div class="h-box">${divs.map((c) => `<div class="hd-div">
+            <button class="w-sym" data-sym="${esc(c.symbol)}">${logoHtml(c.symbol)}<b>${esc(shortSym(c.symbol))}</b></button>
+            <div class="right small">${c.dividend_rate ? `${fmt(c.dividend_rate, 2)} ${esc(curSym(c.currency))} ${esc(t('/ an'))}` : ''}${c.dividend_yield != null ? ` · <span class="up">${esc(t('rendement'))} ${fmt(c.dividend_yield, 2)} %</span>` : ''}</div>
+            ${c.last_dividends?.length ? `<div class="hd-past">${esc(t('Derniers versements'))} : ${c.last_dividends.slice(0, 4).map(([d, v]) => `${new Date(d * 1000).toLocaleDateString(LOC, { month: 'short', year: '2-digit' })} ${fmt(v, 2)}`).join(' · ')}</div>` : ''}
+          </div>`).join('') || none('Aucune action de votre liste ne verse de dividende.')}</div></div>
+      </div>`);
+  }
+}
+async function drawPortDetailChart() {
+  const host = document.getElementById('hpChart'); if (!host) return;
+  if (!hpChart) {
+    hpChart = LWC.createChart(host, {
+      autoSize: true, ...chartOpts(),
+      layout: { background: { type: 'solid', color: T.panel }, textColor: T.dim, fontSize: 11, attributionLogo: false },
+      grid: { vertLines: { visible: false }, horzLines: { color: T.sep } },
+      rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
+      localization: { locale: LOC, priceFormatter: (v) => fmt(v, 0) + ' €' },
+    });
+    hpSeries = hpChart.addSeries(LWC.AreaSeries, { lineColor: T.accent, topColor: alpha(T.accent, 0.3), bottomColor: alpha(T.accent, 0.02), lineWidth: 2, priceLineVisible: false });
+  }
+  let data = S.phMode === 'real' ? phReal.map((x) => ({ time: dayTime(x.date), value: x.value })) : await simulate();
+  if (S.phPer) { const from = Date.now() / 1000 - S.phPer * 86400; data = data.filter((x) => x.time >= from); }
+  if (!hpSeries) return;
+  hpSeries.setData(data); hpChart.timeScale().fitContent();
+  let note = '';
+  if (data.length >= 2) { const a = data[0].value, b = data[data.length - 1].value; note = t('Sur la période : {0} €', `${b - a >= 0 ? '+' : ''}${fmt(b - a, 2)}`) + ` (${fmtPct((b / a - 1) * 100)})`; }
+  if (S.phMode === 'real' && phReal.length < 2) note = t("L'historique réel se remplit d'un point par jour. En attendant, la simulation montre ce qu'aurait valu votre portefeuille actuel.");
+  const el = document.getElementById('hpNote'); if (el) el.textContent = note;
+}
+async function detailAction(a, v) {
+  if (a === 'back') return openDetail(null);
+  if (a === 'mf') { S.marketFilter = v; return renderHome(); }
+  if (a === 'pm') { S.phMode = v; store.set('ph_mode', v); renderHome(); return drawPortDetailChart(); }
+  if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
+  if (a === 'manage') { showHome(false); return mobile() ? setView('port') : showTab('port'); }
+  if (a === 'newalarm') { showHome(false); if (mobile()) setView('chart'); return openAlarmDialog(); }
+  try {
+    if (a === 're') await api(`/alarms/${v}/reactivate`, { method: 'POST' });
+    if (a === 'del') { if (!confirm(t('Supprimer cette alarme ?'))) return; await api('/alarms/' + v, { method: 'DELETE' }); }
+  } catch (err) { return toast('⚠ ' + esc(err.message)); }
+  S.alarmRev = -1; await loadAlarms(); renderHome();
+}
+
 async function loadHomeData() {
   loadNews().then(renderHome);
   refreshQuotes().then(renderHome);
@@ -1627,7 +1815,11 @@ $('#home').addEventListener('click', (e) => {
   if (nd) { S.newsDay = +nd.dataset.nd; $('#newsBox').innerHTML = newsHtml(); return; }
   if (nl) { S.newsLang = nl.dataset.nl; store.set('news_lang', S.newsLang); S.newsDay = 0; loadNews(true).then(() => { $('#newsBox').innerHTML = newsHtml(); }); return; }
   if (e.target.closest('a[href]')) return;   // lien d'article : nouvel onglet
+  const act = e.target.closest('[data-hact]');
+  if (act) return detailAction(act.dataset.hact, act.dataset.v);
   const go = e.target.closest('[data-go]'), sym = e.target.closest('[data-sym]');
+  const page = !sym && e.target.closest('[data-page]');
+  if (page) { openDetail(page.dataset.page); return; }
   if (go) { showHome(false); if (mobile()) setView(go.dataset.go); else showTab(go.dataset.go); }
   else if (sym) { loadSymbol(sym.dataset.sym); if (mobile()) setView('chart'); }
 });
@@ -1638,7 +1830,7 @@ window.vigieOpen = (sym) => { closeMenu(); $$('dialog[open]').forEach((d) => d.c
 // bouton retour du téléphone : ferme d'abord ce qui est ouvert ; renvoie true si quelque chose a été fermé
 window.vigieBack = () => {
   if (document.querySelector('.ctx')) { closeMenu(); return true; }
-  if (!document.querySelector('dialog[open]') && !$('#home').hidden) { showHome(false); return true; }
+  if (!document.querySelector('dialog[open]') && !$('#home').hidden) { if (S.homePage) openDetail(null); else showHome(false); return true; }
   const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
   if (/view-(watch|alarms|port|notes|agenda)/.test(document.body.className)) { setView('chart'); return true; }
   if (S.tool !== 'cursor' || S.selected) { setTool('cursor'); S.selected = null; updateDelBtn(); scheduleDraw(); return true; }

@@ -63,6 +63,13 @@ const EN = {
   "Pas encore d'actualités : le serveur lit les sources toutes les 30 minutes.": 'No news yet: the server reads the sources every 30 minutes.', 'Essayez « Toutes les langues ».': 'Try "All languages".',
   "Sélection automatique : un sujet repris par plusieurs sources passe devant. Aucun texte n'est réécrit.": 'Automatic selection: a story covered by several sources comes first. No text is rewritten.',
   '{0} articles lus, les sujets les plus repris :': '{0} articles read, the most covered stories:', '{0} sources': '{0} sources', 'Sources : {0} sur {1} accessibles': 'Sources: {0} of {1} reachable',
+  'Détails': 'Details', "Le marché aujourd'hui": 'The market today', 'Votre liste de suivi, variation sur 24 h (cryptos) ou sur la séance (actions)': 'Your watchlist, change over 24 h (crypto) or the session (stocks)',
+  'Tous': 'All', 'Hausses': 'Gainers', 'Baisses': 'Losers', 'En hausse': 'Up', 'En baisse': 'Down', 'Variation moyenne': 'Average change', 'Meilleur': 'Best', 'Moins bon': 'Worst',
+  'Aucun symbole dans cette catégorie.': 'No symbol in this category.', 'Valeurs converties en euros': 'Values converted to euros', "Gain depuis l'achat": 'Gain since purchase', 'Positions': 'Positions',
+  'Quantité': 'Quantity', 'Valeur': 'Value', 'Gain': 'Gain', 'Part': 'Weight', "prix d'achat ?": 'buy price?', 'Gérer les positions': 'Manage positions', 'Variation actuelle': 'Current change', 'seuil': 'threshold',
+  '{0} actives, {1} déclenchées': '{0} active, {1} triggered', 'encore {0}': '{0} to go', 'Déclenchée le {0} à {1}': 'Triggered on {0} at {1}', 'Supprimer cette alarme ?': 'Delete this alert?',
+  'Actions de votre liste et de votre portefeuille': 'Stocks in your list and portfolio', 'À venir': 'Upcoming', 'Dividendes': 'Dividends', 'Derniers versements': 'Last payments',
+  'Aucune action de votre liste ne verse de dividende.': 'No stock in your list pays a dividend.',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
   'Enregistré ✓': 'Saved ✓', '⚠ non enregistré': '⚠ not saved',
