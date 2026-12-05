@@ -1801,8 +1801,16 @@ function renderDetail() {
       const v = q ? toEur(pos.qty * q.price, cur) : null;
       const day = q && v != null ? v * q.change_pct / (100 + q.change_pct) : null;
       const cost = pos.cost ? toEur(pos.cost * pos.qty, cur) : null;
-      return { pos, q, cur, v, day, gain: v != null && cost != null ? v - cost : null, gainPct: v != null && cost ? (v / cost - 1) * 100 : null };
+      return { idx: S.positions.indexOf(pos), pos, q, cur, v, day, cost, gain: v != null && cost != null ? v - cost : null, gainPct: v != null && cost ? (v / cost - 1) * 100 : null };
     });
+    const srt = store.get('port_sort', null);   // { col, dir } ; null = ordre manuel
+    if (srt && (PORT_COLS[srt.col] || srt.col === 'sym')) {
+      const key = srt.col === 'sym' ? (r) => shortSym(r.pos.symbol) : PORT_COLS[srt.col].sort;
+      rows.sort((a, b) => { const x = key(a), y = key(b);
+        if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;   // les valeurs inconnues toujours en bas
+        return (typeof x === 'string' ? x.localeCompare(y) : x - y) * srt.dir; });
+    }
+    const arrow = (col) => srt?.col === col ? `<i class="sort-ar">${srt.dir > 0 ? '▲' : '▼'}</i>` : '';
     const total = rows.reduce((x, r) => x + (r.v || 0), 0);
     const day = portDay();
     const withCost = rows.filter((r) => r.gain != null);
@@ -1830,11 +1838,13 @@ function renderDetail() {
         <div class="cm-foot"><button class="btn tiny" data-hact="colreset">${esc(t('Par défaut'))}</button><button class="btn tiny primary" data-hact="colmenu">${esc(t('Terminé'))}</button></div>
       </div>` : '';
     const table = `<div class="h-box hd-table port" style="--cols:${tpl(vis)};--mcols:${mtpl}">
-        <div class="hd-row hd-th"><span class="th-sym">${esc(t('Symbole'))}<button class="btn tiny col-btn ${S.colMenu ? 'active' : ''}" data-hact="colmenu" title="${esc(t('Choisir et ranger les colonnes'))}">⚙ ${esc(t('Colonnes'))}</button></span>${vis.map((c, j) => `<span class="th-col${j >= 2 ? ' m-hide' : ''}" draggable="true" data-col="${c.id}" title="${esc(t('Glisser pour déplacer'))}">${esc(t(PORT_COLS[c.id].label))}</span>`).join('')}</div>
+        <div class="hd-row hd-th"><span class="th-sym"><span class="th-sort" data-sort="sym" title="${esc(t('Trier'))}">${esc(t('Symbole'))}${arrow('sym')}</span><button class="btn tiny col-btn ${S.colMenu ? 'active' : ''}" data-hact="colmenu" title="${esc(t('Choisir et ranger les colonnes'))}">⚙ ${esc(t('Colonnes'))}</button></span>${vis.map((c, j) => `<span class="th-col${j >= 2 ? ' m-hide' : ''}" draggable="true" data-col="${c.id}" data-sort="${c.id}" title="${esc(t('Cliquer pour trier, glisser pour déplacer'))}">${esc(t(PORT_COLS[c.id].label))}${arrow(c.id)}</span>`).join('')}</div>
         ${menu}
-        ${rows.map((r, i) => `<div class="hd-row" data-sym="${esc(r.pos.symbol)}" role="button" tabindex="0">
+        ${rows.map((r) => { const i = r.idx; return `<div class="hd-row" data-sym="${esc(r.pos.symbol)}" role="button" tabindex="0"${srt ? '' : ` draggable="true" data-pos="${i}"`}>
           <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b>${r.pos.note ? `<small title="${esc(r.pos.note)}">${esc(r.pos.note)}</small>` : ''}</span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
-          ${vis.map((c, j) => { const [h, cls] = PORT_COLS[c.id].cell(r, total); return cell(c, j, h, cls); }).join('')}</div>`).join('') || `<div class="h-empty">${esc(t('Aucune position.'))} ${esc(t('Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.'))}</div>`}
+          ${vis.map((c, j) => { const [h, cls] = PORT_COLS[c.id].cell(r, total); return cell(c, j, h, cls); }).join('')}</div>`; }).join('')}
+        ${rows.length > 1 ? `<div class="hd-row hd-total"><span>${esc(t('Total'))}${srt ? `<button class="btn tiny" data-hact="sortoff">${esc(t('Ordre manuel'))}</button>` : `<small class="dim">${esc(t('Glissez les lignes pour les ranger'))}</small>`}</span>${vis.map((c, j) => cell(c, j, PORT_COLS[c.id].total ? PORT_COLS[c.id].total(rows, total) : '', PORT_COLS[c.id].totalCls ? PORT_COLS[c.id].totalCls(rows) : '')).join('')}</div>` : ''}
+        ${rows.length ? '' : `<div class="h-empty">${esc(t('Aucune position.'))} ${esc(t('Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.'))}</div>`}
       </div>`;
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
@@ -1913,27 +1923,43 @@ async function drawPortDetailChart() {
 }
 // ---------- colonnes du portefeuille : ordre et visibilité choisis par l'utilisateur (gardés sur cet appareil)
 const sign = (x) => (x >= 0 ? '+' : '');
+const sum = (rows, f) => rows.reduce((x, r) => x + (f(r) || 0), 0);
+const updn = (x) => (x >= 0 ? 'up' : 'down');
 const PORT_COLS = {
-  qty:   { label: 'Quantité', w: '.8fr', cell: (r) => [fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0), ''] },
-  price: { label: 'Prix unitaire', w: '1fr', cell: (r) => [r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…', ''] },
-  cost:  { label: "Prix d'achat", w: '1fr', cell: (r) => [r.pos.cost ? fmtShort(r.pos.cost) + ' ' + esc(curSym(r.cur)) : '<small class="dim">—</small>', ''] },
-  value: { label: 'Valeur', w: '1fr', cell: (r) => [r.v != null ? fmt(r.v, 2) + ' €' : '…', ''] },
-  day:   { label: "Aujourd'hui", w: '1fr', cell: (r) => [r.day != null ? sign(r.day) + fmt(r.day, 2) + ' €' : '', (r.day || 0) >= 0 ? 'up' : 'down'] },
-  dayPct:{ label: 'Var. %', w: '.7fr', cell: (r) => [r.q ? fmtPct(r.q.change_pct) : '', (r.q?.change_pct || 0) >= 0 ? 'up' : 'down'] },
-  gain:  { label: 'Gain', w: '1.3fr', cell: (r) => [r.gain != null ? sign(r.gain) + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t("prix d'achat ?")) + '</small>', (r.gain || 0) >= 0 ? 'up' : 'down'] },
-  share: { label: 'Part', w: '1fr', cell: (r, total) => [`<span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}`, ''] },
+  qty:   { label: 'Quantité', w: '.8fr', sort: (r) => r.pos.qty, cell: (r) => [fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0), ''] },
+  price: { label: 'Prix unitaire', w: '1fr', sort: (r) => (r.q ? toEur(r.q.price, r.cur) : null), cell: (r) => [r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…', ''] },
+  cost:  { label: "Prix d'achat", w: '1fr', sort: (r) => (r.pos.cost ? toEur(r.pos.cost, r.cur) : null), cell: (r) => [r.pos.cost ? fmtShort(r.pos.cost) + ' ' + esc(curSym(r.cur)) : '<small class="dim">—</small>', ''] },
+  invest:{ label: 'Investi', w: '1fr', sort: (r) => r.cost, cell: (r) => [r.cost != null ? fmt(r.cost, 2) + ' €' : '<small class="dim">—</small>', ''], total: (rows) => fmt(sum(rows, (r) => r.cost), 2) + ' €' },
+  value: { label: 'Valeur', w: '1fr', sort: (r) => r.v, cell: (r) => [r.v != null ? fmt(r.v, 2) + ' €' : '…', ''], total: (rows, total) => fmt(total, 2) + ' €' },
+  day:   { label: "Aujourd'hui", w: '1fr', sort: (r) => r.day, cell: (r) => [r.day != null ? sign(r.day) + fmt(r.day, 2) + ' €' : '', updn(r.day || 0)],
+           total: (rows) => { const d = sum(rows, (r) => r.day); return sign(d) + fmt(d, 2) + ' €'; }, totalCls: (rows) => updn(sum(rows, (r) => r.day)) },
+  dayPct:{ label: 'Var. %', w: '.7fr', sort: (r) => r.q?.change_pct ?? null, cell: (r) => [r.q ? fmtPct(r.q.change_pct) : '', updn(r.q?.change_pct || 0)],
+           total: (rows, total) => { const d = sum(rows, (r) => r.day); return total - d ? fmtPct(d / (total - d) * 100) : ''; }, totalCls: (rows) => updn(sum(rows, (r) => r.day)) },
+  gain:  { label: 'Gain', w: '1.3fr', sort: (r) => r.gain, cell: (r) => [r.gain != null ? sign(r.gain) + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t("prix d'achat ?")) + '</small>', updn(r.gain || 0)],
+           total: (rows) => { const w = rows.filter((r) => r.gain != null); if (!w.length) return ''; const g = sum(w, (r) => r.gain), c = sum(w, (r) => r.cost); return sign(g) + fmt(g, 2) + ' € <small>' + (c ? fmtPct(g / c * 100) : '') + '</small>'; },
+           totalCls: (rows) => updn(sum(rows, (r) => r.gain)) },
+  gainPct:{ label: 'Gain %', w: '.8fr', sort: (r) => r.gainPct, cell: (r) => [r.gainPct != null ? fmtPct(r.gainPct) : '<small class="dim">—</small>', updn(r.gainPct || 0)] },
+  share: { label: 'Part', w: '1fr', sort: (r) => r.v, cell: (r, total) => [`<span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}`, ''], total: () => '100 %' },
 };
-const PORT_DEFAULT = [['qty', 1], ['price', 1], ['value', 1], ['day', 1], ['dayPct', 0], ['cost', 0], ['gain', 1], ['share', 1]];
+const PORT_DEFAULT = [['qty', 1], ['price', 1], ['value', 1], ['day', 1], ['dayPct', 0], ['cost', 0], ['invest', 0], ['gain', 1], ['gainPct', 0], ['share', 1]];
+// tri : 1er clic décroissant (les plus grosses valeurs en haut ; A→Z pour le symbole), 2e clic inverse, 3e clic revient à l'ordre manuel
+function sortBy(col) {
+  const cur = store.get('port_sort', null); const first = col === 'sym' ? 1 : -1;
+  store.set('port_sort', cur?.col !== col ? { col, dir: first } : cur.dir === first ? { col, dir: -first } : null);
+  renderHome();
+}
 function portCols() {
   const saved = (store.get('port_cols', null) || []).filter((c) => PORT_COLS[c.id]);
   const out = saved.map((c) => ({ id: c.id, on: !!c.on }));
-  PORT_DEFAULT.forEach(([id, on]) => { if (!out.some((c) => c.id === id)) out.push({ id, on: !!on }); });   // nouvelles colonnes ajoutées plus tard
+  const def = mobile() ? [['value', 1], ['day', 1], ['gain', 1], ...PORT_DEFAULT.filter(([id]) => !['value', 'day', 'gain'].includes(id))] : PORT_DEFAULT;   // téléphone : valeur et jour d'abord
+  def.forEach(([id, on]) => { if (!out.some((c) => c.id === id)) out.push({ id, on: !!on }); });   // nouvelles colonnes ajoutées plus tard
   return out;
 }
 function setPortCols(cols) { store.set('port_cols', cols); renderHome(); }
 function colAction(a, v) {
   const cols = portCols(); const k = cols.findIndex((c) => c.id === v);
   if (a === 'colmenu') { S.colMenu = !S.colMenu; return renderHome(); }
+  if (a === 'sortoff') { store.set('port_sort', null); return renderHome(); }
   if (a === 'colreset') { store.set('port_cols', null); return renderHome(); }
   if (k < 0) return;
   if (a === 'colon') { if (cols[k].on && cols.filter((c) => c.on).length === 1) return toast(t('Gardez au moins une colonne')); cols[k].on = !cols[k].on; }
@@ -1941,6 +1967,22 @@ function colAction(a, v) {
   if (a === 'coldown' && k < cols.length - 1) [cols[k + 1], cols[k]] = [cols[k], cols[k + 1]];
   setPortCols(cols);
 }
+// rangement manuel des positions : glisser une ligne (souris, quand aucun tri n'est actif)
+let dragPos = -1;
+document.addEventListener('dragstart', (e) => { const row = e.target.closest?.('.hd-row[data-pos]'); if (!row) return; dragPos = +row.dataset.pos; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'pos'); });
+document.addEventListener('dragover', (e) => { const row = e.target.closest?.('.hd-row[data-pos]'); if (!row || dragPos < 0) return; e.preventDefault(); $$('.hd-row.drop-t, .hd-row.drop-b').forEach((x) => x.classList.remove('drop-t', 'drop-b')); const r = row.getBoundingClientRect(); row.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-t' : 'drop-b'); });
+document.addEventListener('dragend', () => { dragPos = -1; $$('.hd-row').forEach((x) => x.classList.remove('dragging', 'drop-t', 'drop-b')); });
+document.addEventListener('drop', (e) => {
+  const row = e.target.closest?.('.hd-row[data-pos]'); if (!row || dragPos < 0) return; e.preventDefault();
+  const target = S.positions[+row.dataset.pos], moved = S.positions[dragPos]; dragPos = -1;
+  if (!target || !moved || target === moved) return;
+  const after = e.clientY >= row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2;
+  S.positions.splice(S.positions.indexOf(moved), 1);
+  S.positions.splice(S.positions.indexOf(target) + (after ? 1 : 0), 0, moved);
+  savePortfolio(); renderHome();
+});
+// titres de colonnes : clic = trier
+$('#home').addEventListener('click', (e) => { const th = e.target.closest('[data-sort]'); if (th) { e.stopPropagation(); sortBy(th.dataset.sort); } }, true);
 // glisser-déposer des titres de colonnes (souris)
 let dragCol = null;
 document.addEventListener('dragstart', (e) => { const th = e.target.closest?.('.th-col[data-col]'); if (!th) return; dragCol = th.dataset.col; th.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragCol); });
@@ -1960,7 +2002,7 @@ async function detailAction(a, v) {
   if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
   if (a === 'pm') { S.phMode = v; store.set('ph_mode', v); renderHome(); return drawPortDetailChart(); }
   if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
-  if (a.startsWith('col')) return colAction(a, v);
+  if (a.startsWith('col') || a === 'sortoff') return colAction(a, v);
   if (a === 'addpos') return openPosDialog();
   if (a === 'editpos') return openPosDialog(+v);
   if (a === 'delpos') {
