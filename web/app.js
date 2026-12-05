@@ -56,6 +56,7 @@ const S = {
   tf: store.get('tf', '1h'),
   name: '', currency: '',
   bars: [],               // temps "graphique" (heure locale)
+  tl: [],                 // chronologie commune (bougies + comparaisons)
   watch: [], groups: [], quotes: {}, alarms: [], alarmRev: -1, seenTriggered: null,
   drawings: [], selected: null, tool: 'cursor', pending: null, hover: null, drag: null,
   color: store.get('color', '#4c9cff'),
@@ -67,7 +68,7 @@ $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   CODE = $('#loginCode').value.trim();
   try {
-    const r = await api('/auth/check'); $('#verTxt').textContent = r.version || '?';
+    const r = await api('/auth/check'); S.version = r.version; S.buildDate = r.build_date;
     store.set('code', CODE);
     $('#login').hidden = true;
     start();
@@ -117,7 +118,7 @@ async function loadSymbol(symbol, tf = S.tf) {
     ]);
     if (S.symbol !== symbol || S.tf !== tf) return;      // l'utilisateur a changé entre-temps
     S.name = c.name; S.currency = c.currency;
-    S.bars = c.candles.map((k) => ({ ...k, time: k.time + TZ }));
+    S.bars = mapBars(c.candles);
     const last = S.bars[S.bars.length - 1];
     S.prec = decimalsFor(last ? last.close : 1);
     candleSeries.applyOptions({ priceFormat: { type: 'price', precision: S.prec, minMove: 1 / 10 ** S.prec } });
@@ -130,12 +131,32 @@ async function loadSymbol(symbol, tf = S.tf) {
     $('#symName').textContent = shortSym(symbol);
     $('#symLogo').innerHTML = logoHtml(symbol, 'sm');
     document.title = `${shortSym(symbol)} · Vigie`;
+    rebuildTimeline();
     updateHeaderQuote(); buildIndicators(); renderAlarmLines(); scheduleDraw(); loadNote();
+    loadCompare();
   } catch (e) {
     toast('⚠ ' + esc(e.message));
   } finally { $('#loading').hidden = true; }
 }
 
+// Aligne l'heure des bougies (ex. actions à 15h30 vs cryptos à minuit) pour pouvoir les superposer
+function alignT(t) { const st = Math.min(TF_SEC[S.tf] || 86400, 86400); return t - (((t % st) + st) % st); }
+function mapBars(candles) {
+  const out = [];
+  for (const k of candles) {
+    const b = { ...k, time: alignT(k.time) + TZ };
+    const l = out[out.length - 1];
+    if (l && l.time === b.time) { l.high = Math.max(l.high, b.high); l.low = Math.min(l.low, b.low); l.close = b.close; l.volume += b.volume; }
+    else out.push(b);
+  }
+  return out;
+}
+// chronologie commune (bougies principales + courbes comparées) pour convertir temps <-> position
+function rebuildTimeline() {
+  const set = new Set(S.bars.map((b) => b.time));
+  for (const c of Object.values(cmpSeries)) for (const b of c.bars) set.add(b.time);
+  S.tl = [...set].sort((a, b) => a - b);
+}
 function volData() { return S.bars.map((b) => ({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,195,142,.35)' : 'rgba(240,80,95,.35)' })); }
 
 // ---------- historique plus ancien : chargé quand on fait défiler vers la gauche
@@ -150,12 +171,24 @@ async function loadMore() {
   try {
     const c = await api(`/candles?symbol=${encodeURIComponent(sym)}&tf=${tf}&before=${S.bars[0].time - TZ}`);
     if (sym !== S.symbol || tf !== S.tf) return;
-    const older = c.candles.map((k) => ({ ...k, time: k.time + TZ })).filter((b) => b.time < S.bars[0].time);
+    const older = mapBars(c.candles).filter((b) => b.time < S.bars[0].time);
     if (!older.length) { S.more.done = true; return; }
     const r = chart.timeScale().getVisibleLogicalRange();
+    const oldFirst = S.tl[0];
     S.bars = older.concat(S.bars);
     candleSeries.setData(S.bars); volSeries.setData(volData()); refreshIndicators();
-    if (r) chart.timeScale().setVisibleLogicalRange({ from: r.from + older.length, to: r.to + older.length });
+    // les courbes comparées suivent
+    await Promise.all(Object.entries(cmpSeries).map(async ([cs, x]) => {
+      if (!x.bars.length) return;
+      try {
+        const o = await api(`/candles?symbol=${encodeURIComponent(cs)}&tf=${tf}&before=${x.bars[0].time - TZ}`);
+        const ob = mapBars(o.candles).filter((b) => b.time < x.bars[0].time);
+        if (ob.length) { x.bars = ob.concat(x.bars); x.s.setData(x.bars.map((b) => ({ time: b.time, value: b.close }))); }
+      } catch {}
+    }));
+    rebuildTimeline();
+    const shift = S.tl.indexOf(oldFirst);
+    if (r && shift > 0) chart.timeScale().setVisibleLogicalRange({ from: r.from + shift, to: r.to + shift });
   } catch { S.more.done = true; }
   finally { S.more.loading = false; if (S.tool === 'cursor') showHint(''); scheduleDraw(); }
 }
@@ -167,14 +200,26 @@ async function refreshCandles() {
     const c = await api(`/candles?symbol=${encodeURIComponent(sym)}&tf=${tf}`);
     if (sym !== S.symbol || tf !== S.tf) return;
     const lastT = S.bars[S.bars.length - 1].time;
-    for (const k of c.candles) {
-      const b = { ...k, time: k.time + TZ };
+    for (const b of mapBars(c.candles)) {
       if (b.time < lastT) continue;
       candleSeries.update(b);
       volSeries.update({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,195,142,.35)' : 'rgba(240,80,95,.35)' });
       if (b.time === S.bars[S.bars.length - 1].time) S.bars[S.bars.length - 1] = b; else S.bars.push(b);
     }
-    refreshIndicators(); updateLegend({});
+    refreshIndicators();
+    for (const [cs, x] of Object.entries(cmpSeries)) {
+      if (!x.bars.length) continue;
+      try {
+        const o = await api(`/candles?symbol=${encodeURIComponent(cs)}&tf=${tf}`);
+        const lt = x.bars[x.bars.length - 1].time;
+        for (const b of mapBars(o.candles)) {
+          if (b.time < lt) continue;
+          x.s.update({ time: b.time, value: b.close });
+          if (b.time === x.bars[x.bars.length - 1].time) x.bars[x.bars.length - 1] = b; else x.bars.push(b);
+        }
+      } catch {}
+    }
+    rebuildTimeline(); updateLegend({});
   } catch {}
 }
 
@@ -185,7 +230,7 @@ function updateLegend(p) {
   if (!bar) { $('#legend').innerHTML = `<div class="t">${name} · ${tfl}</div>`; return; }
   const c = bar.close >= bar.open ? 'up' : 'down';
   $('#legend').innerHTML = `<div class="t">${name} · ${tfl} · <span class="dim">${esc(curSym(S.currency))}</span></div>
-    <div>O <b class="${c}">${fmt(bar.open, S.prec)}</b> H <b class="${c}">${fmt(bar.high, S.prec)}</b> B <b class="${c}">${fmt(bar.low, S.prec)}</b> C <b class="${c}">${fmt(bar.close, S.prec)}</b></div>${indLegend()}`;
+    <div>O <b class="${c}">${fmt(bar.open, S.prec)}</b> H <b class="${c}">${fmt(bar.high, S.prec)}</b> B <b class="${c}">${fmt(bar.low, S.prec)}</b> C <b class="${c}">${fmt(bar.close, S.prec)}</b></div>${indLegend()}${cmpLegend()}`;
 }
 
 function renderTfs() {
@@ -195,20 +240,20 @@ $('#tfs').addEventListener('click', (e) => { const b = e.target.closest('button'
 
 // ============================================================ conversions temps / logique
 function timeToLogical(t) {
-  const b = S.bars, n = b.length, step = TF_SEC[S.tf];
+  const b = S.tl, n = b.length, step = TF_SEC[S.tf];
   if (!n) return null;
-  if (t <= b[0].time) return (t - b[0].time) / step;
-  if (t >= b[n - 1].time) return n - 1 + (t - b[n - 1].time) / step;
+  if (t <= b[0]) return (t - b[0]) / step;
+  if (t >= b[n - 1]) return n - 1 + (t - b[n - 1]) / step;
   let lo = 0, hi = n - 1;
-  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (b[m].time <= t) lo = m; else hi = m; }
-  return lo + (t - b[lo].time) / (b[hi].time - b[lo].time);
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (b[m] <= t) lo = m; else hi = m; }
+  return lo + (t - b[lo]) / (b[hi] - b[lo]);
 }
 function logicalToTime(l) {
-  const b = S.bars, n = b.length, step = TF_SEC[S.tf];
-  if (l <= 0) return b[0].time + l * step;
-  if (l >= n - 1) return b[n - 1].time + (l - (n - 1)) * step;
+  const b = S.tl, n = b.length, step = TF_SEC[S.tf];
+  if (l <= 0) return b[0] + l * step;
+  if (l >= n - 1) return b[n - 1] + (l - (n - 1)) * step;
   const i = Math.floor(l), f = l - i;
-  return b[i].time + f * (b[i + 1].time - b[i].time);
+  return b[i] + f * (b[i + 1] - b[i]);
 }
 // La bibliothèque ne convertit que des positions entières : on interpole nous-mêmes.
 function lRef() {
@@ -708,7 +753,7 @@ function updateHeaderQuote() {
 // ============================================================ recherche
 const searchDlg = $('#searchDlg');
 searchDlg.addEventListener('close', () => setTimeout(() => (searchTarget = null), 0));
-function openSearch() { searchDlg.showModal(); $('#searchInput').value = ''; $('#searchResults').innerHTML = ''; $('#searchInput').focus(); }
+function openSearch() { searchDlg.showModal(); $('#searchInput').placeholder = 'Rechercher : bitcoin, NVDA, apple, S&P 500…'; $('#searchInput').value = ''; $('#searchResults').innerHTML = ''; $('#searchInput').focus(); }
 $('#symBtn').addEventListener('click', openSearch);
 $('#addSymBtn').addEventListener('click', openSearch);
 const KIND = { crypto: 'Crypto', action: 'Action', etf: 'ETF', indice: 'Indice', devise: 'Devise', future: 'Future', fonds: 'Fonds' };
@@ -734,6 +779,14 @@ $('#searchInput').addEventListener('keydown', (e) => {
 });
 $('#searchResults').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) pickSearch(searchItems[+li.dataset.i]); });
 function pickSearch(r) {
+  if (searchTarget === 'compare') {
+    searchTarget = null; searchDlg.close();
+    if (r.symbol === S.symbol) return toast('C\'est déjà le symbole affiché');
+    if (S.compare.includes(r.symbol)) return;
+    if (S.compare.length >= 3) return toast('3 comparaisons maximum');
+    S.compare.push(r.symbol); store.set('compare', S.compare); loadCompare();
+    return;
+  }
   if (searchTarget !== null) {
     const i = searchTarget; searchTarget = null; searchDlg.close();
     if (MINIS[i]) { MINIS[i].symbol = r.symbol; store.set('minis', MINIS); const m = minis.find((x) => x.i === i); if (m) loadMini(m); }
@@ -881,8 +934,29 @@ $('#bottomNav').addEventListener('click', (e) => { const b = e.target.closest('[
 
 // ============================================================ réglages / Telegram
 const settingsDlg = $('#settingsDlg');
+function fmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso); if (isNaN(d)) return '';
+  return d.toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+}
+async function checkVersion() {
+  $('#verInst').textContent = S.version ? `n° ${S.version}` : '?';
+  $('#verInstDate').textContent = S.buildDate ? `publiée le ${fmtDate(S.buildDate)}` : (S.version === 'dev' ? 'version de développement' : '');
+  $('#verLatest').textContent = 'recherche…'; $('#verLatestDate').textContent = ''; $('#verState').textContent = '';
+  try {
+    const r = await fetch('https://api.github.com/repos/Cedwik/Vigie/releases/latest').then((x) => x.json());
+    const n = (r.tag_name || '').replace('build-', '');
+    $('#verLatest').textContent = n ? `n° ${n}` : '?';
+    $('#verLatestDate').textContent = r.published_at ? `publiée le ${fmtDate(r.published_at)}` : '';
+    const st = $('#verState');
+    if (!n || !S.version || S.version === 'dev') st.textContent = '';
+    else if (+S.version >= +n) { st.textContent = '✅ Vous avez la dernière version'; st.className = 'status ok'; }
+    else { st.textContent = '⏳ Une nouvelle version est disponible : elle s\'installera automatiquement d\'ici quelques minutes (Watchtower). Rechargez ensuite la page.'; st.className = 'status ko'; }
+  } catch { $('#verLatest').textContent = 'indisponible'; }
+}
 async function openSettings() {
   $('#srvUrl').textContent = location.origin;
+  checkVersion();
   settingsDlg.showModal();
   refreshTg();
 }
@@ -1212,6 +1286,54 @@ $('#layoutBtn').addEventListener('click', (e) => {
 });
 setInterval(() => { if (!document.hidden) minis.forEach((m) => loadMini(m, true)); }, 20000);
 
+// ============================================================ comparaison de courbes
+const CMP_COLORS = ['#ff9f43', '#2ec4d6', '#e056fd'];
+S.compare = store.get('compare', []);
+let cmpSeries = {};   // symbole -> { s, bars, color }
+async function loadCompare() {
+  Object.values(cmpSeries).forEach((x) => { try { chart.removeSeries(x.s); } catch {} });
+  cmpSeries = {};
+  const list = S.compare.filter((c) => c !== S.symbol);
+  candleSeries.priceScale().applyOptions({ mode: list.length ? LWC.PriceScaleMode.Percentage : LWC.PriceScaleMode.Normal });
+  $('#cmpBtn').classList.toggle('on', list.length > 0);
+  const sym = S.symbol, tf = S.tf;
+  list.forEach((c) => {
+    const color = CMP_COLORS[S.compare.indexOf(c) % CMP_COLORS.length];
+    const s = chart.addSeries(LWC.LineSeries, { color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: shortSym(c), crosshairMarkerVisible: true }, 0);
+    cmpSeries[c] = { s, bars: [], color };
+  });
+  updateLegend({});
+  await Promise.all(list.map(async (c) => {
+    try {
+      const r = await api(`/candles?symbol=${encodeURIComponent(c)}&tf=${tf}`);
+      if (sym !== S.symbol || tf !== S.tf || !cmpSeries[c]) return;
+      // ne garder que la période couverte par le graphique principal (plus un peu de marge)
+      const from = S.bars.length ? S.bars[0].time : 0;
+      const bars = mapBars(r.candles).filter((b) => b.time >= from);
+      cmpSeries[c].bars = bars;
+      cmpSeries[c].s.setData(bars.map((b) => ({ time: b.time, value: b.close })));
+    } catch {}
+  }));
+  rebuildTimeline(); updateLegend({}); scheduleDraw();
+}
+function cmpLegend() {
+  const list = S.compare.filter((c) => c !== S.symbol);
+  if (!list.length) return '';
+  return `<div class="cmp-leg"><span class="dim">Comparaison en % :</span> <span class="cmp-chip main">● ${esc(shortSym(S.symbol))}</span>${list.map((c) => {
+    const col = CMP_COLORS[S.compare.indexOf(c) % CMP_COLORS.length];
+    return `<span class="cmp-chip" style="color:${col}">● ${esc(shortSym(c))}<button data-rmcmp="${esc(c)}" title="Retirer">✕</button></span>`;
+  }).join('')}</div>`;
+}
+$('#legend').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-rmcmp]'); if (!b) return;
+  S.compare = S.compare.filter((c) => c !== b.dataset.rmcmp); store.set('compare', S.compare); loadCompare();
+});
+$('#cmpBtn').addEventListener('click', () => {
+  if (S.compare.length >= 3) return toast('3 comparaisons maximum : retirez-en une dans la légende du graphique');
+  searchTarget = 'compare'; openSearch();
+  $('#searchInput').placeholder = 'Comparer avec : bitcoin, NVDA, or, S&P 500…';
+});
+
 // ============================================================ démarrage
 let started = false;
 async function start() {
@@ -1236,6 +1358,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 
 (async () => {
   if (!CODE) return showLogin();
-  try { const r = await api('/auth/check'); $('#verTxt').textContent = r.version || '?'; start(); } catch { /* showLogin déjà appelé si 401 */ if (!$('#login').hidden) return; toast('Serveur injoignable'); }
+  try { const r = await api('/auth/check'); S.version = r.version; S.buildDate = r.build_date; start(); } catch { /* showLogin déjà appelé si 401 */ if (!$('#login').hidden) return; toast('Serveur injoignable'); }
 })();
 })();

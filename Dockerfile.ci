@@ -9,7 +9,8 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ARG VIGIE_VERSION=dev
-ENV VIGIE_VERSION=${VIGIE_VERSION} VIGIE_DATA=/data VIGIE_WEB=/app/web VIGIE_DOWNLOADS=/app/downloads VIGIE_PORT=8420
+ARG VIGIE_BUILD_DATE=
+ENV VIGIE_VERSION=${VIGIE_VERSION} VIGIE_BUILD_DATE=${VIGIE_BUILD_DATE} VIGIE_DATA=/data VIGIE_WEB=/app/web VIGIE_DOWNLOADS=/app/downloads VIGIE_PORT=8420
 COPY --from=server /src/target/release/vigie-server /app/vigie-server
 COPY web/ /app/web/
 COPY downloads/ /app/downloads/

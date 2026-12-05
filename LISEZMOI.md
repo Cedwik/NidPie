@@ -25,7 +25,7 @@ sudo docker compose up -d
 Remplacez `VOTRE-CODE` par le code d'accès de votre choix. Ouvrez ensuite `http://ADRESSE-DU-ZIMA:8420`.
 
 - Pour voir les messages du serveur : `sudo docker logs -f vigie`.
-- Pour connaître la version installée : ⚙ Réglages → Version, sur le site.
+- Pour connaître la version installée et la dernière publiée, avec leur date : ⚙ Réglages → Version, sur le site.
 - Pour forcer une mise à jour sans attendre : `cd /DATA/AppData/vigie && sudo docker compose pull && sudo docker compose up -d`.
 
 > Si le téléchargement de l'image échoue avec `unauthorized` ou `denied`, rendez le paquet public : sur GitHub, ouvrez votre profil → **Packages** → **vigie** → **Package settings** → **Change visibility** → **Public**.
@@ -74,6 +74,8 @@ Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », ca
 ## Graphiques et analyse
 
 - **Indicateurs (ƒx)** : 3 moyennes mobiles (SMA ou EMA, période et couleur réglables), bandes de Bollinger, volume, RSI et MACD dans des panneaux séparés.
+- **Comparer (⇄)** : superposez jusqu'à 3 autres symboles sur le graphique. L'échelle passe en **%**, et toutes les courbes partent de 0 % au début de la zone affichée : vous voyez directement lequel a le plus progressé. Retirez une comparaison avec ✕ dans la légende.
+- **Historique** : faites défiler le graphique vers la gauche pour charger les années précédentes automatiquement.
 - **Disposition (⊞)** : 1, 2, 3 ou 4 graphiques à la fois. Cliquez sur le nom d'un petit graphique pour changer de symbole, et sur ⤢ pour l'afficher dans le grand graphique.
 - **Notes (📝)** : un bloc-notes pour chaque symbole, enregistré automatiquement. L'icône devient dorée quand le symbole a une note.
 - **Tri de la liste (⇅)** : par variation, par nom ou par prix. Le tri s'applique dans chaque groupe.

@@ -38,6 +38,7 @@
     <div class="quote"><span id="symPrice"></span><span id="symChg"></span></div>
     <div id="tfs" class="seg"></div>
     <div class="spacer"></div>
+    <button id="cmpBtn" class="btn ghost" title="Comparer avec un autre symbole (évolution en %)"><span>⇄</span><span class="lbl">Comparer</span></button>
     <button id="indBtn" class="btn ghost" title="Indicateurs"><span class="fx">ƒx</span><span class="lbl">Indicateurs</span></button>
     <button id="layoutBtn" class="btn ghost icon desk" title="Disposition des graphiques">⊞</button>
     <button id="notesBtn" class="btn ghost icon" title="Notes sur ce symbole">📝</button>
@@ -177,7 +178,12 @@
     <p class="small dim">Ouvrez ce site dans Chrome (Android) ou Safari (iPhone), puis « Ajouter à l'écran d'accueil ». Vigie s'ouvrira comme une application.</p>
 
     <h3>Version</h3>
-    <p class="small dim">Vigie version <b id="verTxt">?</b> · mises à jour automatiques depuis <a href="https://github.com/Cedwik/Vigie" target="_blank" rel="noopener">GitHub</a></p>
+    <div class="ver-grid small">
+      <span class="dim">Installée</span><b id="verInst">?</b><span id="verInstDate" class="dim"></span>
+      <span class="dim">Dernière publiée</span><b id="verLatest">?</b><span id="verLatestDate" class="dim"></span>
+    </div>
+    <p id="verState" class="status" style="margin-top:8px"></p>
+    <p class="small dim">Mises à jour automatiques depuis <a href="https://github.com/Cedwik/Vigie" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/Cedwik/Vigie/commits/main" target="_blank" rel="noopener">voir les changements</a></p>
 
     <h3>Session</h3>
     <button id="logoutBtn" class="btn ghost">Se déconnecter de cet appareil</button>

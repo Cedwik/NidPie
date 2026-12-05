@@ -306,3 +306,13 @@ select:focus { border-color: var(--accent); }
   #chartWrap { margin-top: 0; flex: 1; }
   .mini { display: none; }
 }
+
+/* comparaison & version */
+.cmp-leg { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px; }
+.cmp-chip { pointer-events: auto; display: inline-flex; align-items: center; gap: 3px; background: rgba(20,23,30,.85); border: 1px solid var(--line); border-radius: 10px; padding: 1px 4px 1px 7px; font-weight: 600; }
+.cmp-chip.main { color: var(--text); padding-right: 7px; }
+.cmp-chip button { color: var(--dim); font-size: 10px; padding: 0 3px; border-radius: 6px; }
+.cmp-chip button:hover { color: var(--down); }
+#cmpBtn.on { color: var(--accent); }
+.ver-grid { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 12px; align-items: baseline; }
+@media (max-width: 860px) { #cmpBtn .lbl { display: none; } }

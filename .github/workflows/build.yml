@@ -62,7 +62,9 @@ jobs:
           context: .
           file: Dockerfile.ci
           push: true
-          build-args: VIGIE_VERSION=${{ github.run_number }}
+          build-args: |
+            VIGIE_VERSION=${{ github.run_number }}
+            VIGIE_BUILD_DATE=${{ github.event.head_commit.timestamp }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

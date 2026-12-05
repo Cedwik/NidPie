@@ -71,7 +71,7 @@ async fn main() {
     tokio::spawn(alarm_loop(state.clone()));
 
     let api = Router::new()
-        .route("/auth/check", get(|| async { Json(json!({ "ok": true, "version": version() })) }))
+        .route("/auth/check", get(|| async { Json(json!({ "ok": true, "version": version(), "build_date": build_date() })) }))
         .route("/portfolio", get(get_portfolio).put(put_portfolio))
         .route("/notes", get(get_note).put(put_note))
         .route("/search", get(search))
@@ -88,7 +88,7 @@ async fn main() {
         .route("/telegram/test", post(test_telegram))
         .route("/revision", get(revision))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth))
-        .route("/ping", get(|| async { Json(json!({ "ok": true, "app": "vigie", "version": version() })) }))
+        .route("/ping", get(|| async { Json(json!({ "ok": true, "app": "vigie", "version": version(), "build_date": build_date() })) }))
         .route("/logo", get(logo));
 
     let index = format!("{web_dir}/index.html");
@@ -106,6 +106,10 @@ async fn main() {
     println!("==============================================");
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port occupé");
     axum::serve(listener, app).await.unwrap();
+}
+
+fn build_date() -> String {
+    std::env::var("VIGIE_BUILD_DATE").unwrap_or_default()
 }
 
 fn version() -> String {
