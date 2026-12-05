@@ -93,7 +93,7 @@ function initChart() {
   volSeries = chart.addSeries(LWC.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
   chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
 
-  chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDraw);
+  chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { scheduleDraw(); checkMore(r); });
   chart.subscribeCrosshairMove((p) => { S.hover = p.point && p.logical != null ? p.point : null; updateLegend(p); scheduleDraw(); });
   chart.subscribeClick(onChartClick);
 
@@ -122,7 +122,8 @@ async function loadSymbol(symbol, tf = S.tf) {
     S.prec = decimalsFor(last ? last.close : 1);
     candleSeries.applyOptions({ priceFormat: { type: 'price', precision: S.prec, minMove: 1 / 10 ** S.prec } });
     candleSeries.setData(S.bars);
-    volSeries.setData(S.bars.map((b) => ({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,195,142,.35)' : 'rgba(240,80,95,.35)' })));
+    volSeries.setData(volData());
+    S.more = { loading: false, done: false };
     const nVis = { '1M': 120, '3M': 80, '1w': 200 }[tf] || (mobile() ? 90 : 160);
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(-4, S.bars.length - nVis), to: S.bars.length + 8 });
     S.drawings = Array.isArray(dr) ? dr : [];
@@ -133,6 +134,30 @@ async function loadSymbol(symbol, tf = S.tf) {
   } catch (e) {
     toast('⚠ ' + esc(e.message));
   } finally { $('#loading').hidden = true; }
+}
+
+function volData() { return S.bars.map((b) => ({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,195,142,.35)' : 'rgba(240,80,95,.35)' })); }
+
+// ---------- historique plus ancien : chargé quand on fait défiler vers la gauche
+S.more = { loading: false, done: false };
+function checkMore(r) {
+  if (!r || S.more.loading || S.more.done || !S.bars.length) return;
+  if (r.from < 30) loadMore();
+}
+async function loadMore() {
+  const sym = S.symbol, tf = S.tf;
+  S.more.loading = true; showHint('Chargement de l\'historique…');
+  try {
+    const c = await api(`/candles?symbol=${encodeURIComponent(sym)}&tf=${tf}&before=${S.bars[0].time - TZ}`);
+    if (sym !== S.symbol || tf !== S.tf) return;
+    const older = c.candles.map((k) => ({ ...k, time: k.time + TZ })).filter((b) => b.time < S.bars[0].time);
+    if (!older.length) { S.more.done = true; return; }
+    const r = chart.timeScale().getVisibleLogicalRange();
+    S.bars = older.concat(S.bars);
+    candleSeries.setData(S.bars); volSeries.setData(volData()); refreshIndicators();
+    if (r) chart.timeScale().setVisibleLogicalRange({ from: r.from + older.length, to: r.to + older.length });
+  } catch { S.more.done = true; }
+  finally { S.more.loading = false; if (S.tool === 'cursor') showHint(''); scheduleDraw(); }
 }
 
 async function refreshCandles() {

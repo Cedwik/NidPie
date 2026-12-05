@@ -104,32 +104,34 @@ impl Market {
     }
 
     // ------------------------------------------------------------------ bougies
-    pub async fn candles(&self, symbol: &str, tf: &str) -> Res<Arc<Candles>> {
+    pub async fn candles(&self, symbol: &str, tf: &str, before: Option<i64>) -> Res<Arc<Candles>> {
         let tf = if TIMEFRAMES.contains(&tf) { tf } else { "1d" };
-        let key = format!("{symbol}|{tf}");
-        let ttl = if tf_seconds(tf) <= 900 { 8 } else { 20 };
+        let key = format!("{symbol}|{tf}|{}", before.unwrap_or(0));
+        // l'historique ancien ne bouge plus : on le garde plus longtemps
+        let ttl = if before.is_some() { 3600 } else if tf_seconds(tf) <= 900 { 8 } else { 20 };
         if let Some((t, c)) = self.candles_cache.lock().unwrap().get(&key) {
             if t.elapsed() < Duration::from_secs(ttl) {
                 return Ok(c.clone());
             }
         }
         let c = if self.mock {
-            mock_candles(symbol, tf)
+            mock_candles(symbol, tf, before)
         } else if let Some(pair) = symbol.strip_prefix("BINANCE:") {
-            self.binance_candles(pair, tf).await?
+            self.binance_candles(pair, tf, before).await?
         } else {
-            self.yahoo_candles(symbol, tf).await?
+            self.yahoo_candles(symbol, tf, before).await?
         };
         let c = Arc::new(c);
         self.candles_cache.lock().unwrap().insert(key, (Instant::now(), c.clone()));
         Ok(c)
     }
 
-    async fn binance_candles(&self, pair: &str, tf: &str) -> Res<Candles> {
+    async fn binance_candles(&self, pair: &str, tf: &str, before: Option<i64>) -> Res<Candles> {
         let pair = sanitize(pair);
         let interval = if tf == "3M" { "1M" } else { tf };
+        let end = before.map(|b| format!("&endTime={}", b * 1000 - 1)).unwrap_or_default();
         let v = self
-            .get_json(&BINANCE_HOSTS, &format!("/api/v3/klines?symbol={pair}&interval={interval}&limit=1000"))
+            .get_json(&BINANCE_HOSTS, &format!("/api/v3/klines?symbol={pair}&interval={interval}&limit=1000{end}"))
             .await?;
         let rows = v.as_array().ok_or("réponse Binance inattendue")?;
         let f = |x: &Value| x.as_str().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
@@ -158,7 +160,7 @@ impl Market {
         })
     }
 
-    async fn yahoo_candles(&self, symbol: &str, tf: &str) -> Res<Candles> {
+    async fn yahoo_candles(&self, symbol: &str, tf: &str, before: Option<i64>) -> Res<Candles> {
         let (interval, range) = match tf {
             "1m" => ("1m", "5d"),
             "5m" => ("5m", "1mo"),
@@ -167,18 +169,33 @@ impl Market {
             "1h" => ("60m", "1y"),
             "2h" => ("60m", "1y"),
             "4h" => ("60m", "2y"),
-            "1d" => ("1d", "10y"),
+            "1d" => ("1d", "max"),
             "1w" => ("1wk", "max"),
             "1M" => ("1mo", "max"),
             _ => ("3mo", "max"),
         };
+        // période demandée : tout l'historique disponible, ou une tranche plus ancienne
+        let period = match before {
+            None => format!("range={range}"),
+            Some(b) => {
+                // Yahoo limite l'intrajournalier : 1m ≈ 30 j, 5-30m ≈ 60 j, 60m ≈ 730 j ; le journalier est déjà complet
+                let (span, limit) = match interval {
+                    "1m" => (7 * 86400, 29 * 86400),
+                    "5m" | "15m" | "30m" => (30 * 86400, 59 * 86400),
+                    "60m" => (180 * 86400, 729 * 86400),
+                    _ => (0, 0),
+                };
+                let oldest = chrono::Utc::now().timestamp() - limit;
+                if span == 0 || b <= oldest {
+                    return Ok(Candles { symbol: symbol.into(), name: symbol.into(), currency: String::new(), tf: tf.into(), candles: vec![] });
+                }
+                format!("period1={}&period2={}", (b - span).max(oldest), b - 1)
+            }
+        };
         let v = self
             .get_json(
                 &YAHOO_HOSTS,
-                &format!(
-                    "/v8/finance/chart/{}?interval={interval}&range={range}&includePrePost=false",
-                    urlenc(symbol)
-                ),
+                &format!("/v8/finance/chart/{}?interval={interval}&{period}&includePrePost=false", urlenc(symbol)),
             )
             .await?;
         let res = &v["chart"]["result"][0];
@@ -551,12 +568,15 @@ fn mock_base(symbol: &str) -> f64 {
     }
 }
 
-fn mock_candles(symbol: &str, tf: &str) -> Candles {
+fn mock_candles(symbol: &str, tf: &str, before: Option<i64>) -> Candles {
     let step = tf_seconds(tf);
     let n = 600;
-    let now = chrono::Utc::now().timestamp();
+    let now = before.map(|b| b - step).unwrap_or_else(|| chrono::Utc::now().timestamp());
     let last = now - now.rem_euclid(step);
-    let mut rng = rand::rngs::StdRng::seed_from_u64(seed_of(symbol) ^ step as u64);
+    if before.is_some_and(|b| b < 1_400_000_000) {
+        return Candles { symbol: symbol.into(), name: mock_name(symbol), currency: "EUR".into(), tf: tf.into(), candles: vec![] };
+    }
+    let mut rng = rand::rngs::StdRng::seed_from_u64(seed_of(symbol) ^ step as u64 ^ before.unwrap_or(0) as u64);
     let vol = 0.004 * ((step as f64) / 60.0).sqrt().min(12.0);
     // on part de la fin pour que le dernier prix colle à la cotation simulée
     let mut price = mock_base(symbol);

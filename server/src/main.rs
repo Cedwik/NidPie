@@ -140,10 +140,13 @@ struct CandlesQ {
     symbol: String,
     #[serde(default)]
     tf: String,
+    /// pour charger l'historique plus ancien (timestamp en secondes)
+    #[serde(default)]
+    before: Option<i64>,
 }
 async fn candles(State(st): State<AppState>, Query(q): Query<CandlesQ>) -> ApiResult {
     st.market
-        .candles(&q.symbol, &q.tf)
+        .candles(&q.symbol, &q.tf, q.before)
         .await
         .map(|c| Json(json!(*c)))
         .map_err(|e| err(StatusCode::BAD_GATEWAY, e))
