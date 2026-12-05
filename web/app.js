@@ -67,7 +67,7 @@ $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   CODE = $('#loginCode').value.trim();
   try {
-    await api('/auth/check');
+    const r = await api('/auth/check'); $('#verTxt').textContent = r.version || '?';
     store.set('code', CODE);
     $('#login').hidden = true;
     start();
@@ -129,7 +129,7 @@ async function loadSymbol(symbol, tf = S.tf) {
     $('#symName').textContent = shortSym(symbol);
     $('#symLogo').innerHTML = logoHtml(symbol, 'sm');
     document.title = `${shortSym(symbol)} · Vigie`;
-    updateHeaderQuote(); updateLegend({}); renderAlarmLines(); scheduleDraw();
+    updateHeaderQuote(); buildIndicators(); renderAlarmLines(); scheduleDraw(); loadNote();
   } catch (e) {
     toast('⚠ ' + esc(e.message));
   } finally { $('#loading').hidden = true; }
@@ -149,7 +149,7 @@ async function refreshCandles() {
       volSeries.update({ time: b.time, value: b.volume, color: b.close >= b.open ? 'rgba(34,195,142,.35)' : 'rgba(240,80,95,.35)' });
       if (b.time === S.bars[S.bars.length - 1].time) S.bars[S.bars.length - 1] = b; else S.bars.push(b);
     }
-    updateLegend({});
+    refreshIndicators(); updateLegend({});
   } catch {}
 }
 
@@ -160,7 +160,7 @@ function updateLegend(p) {
   if (!bar) { $('#legend').innerHTML = `<div class="t">${name} · ${tfl}</div>`; return; }
   const c = bar.close >= bar.open ? 'up' : 'down';
   $('#legend').innerHTML = `<div class="t">${name} · ${tfl} · <span class="dim">${esc(curSym(S.currency))}</span></div>
-    <div>O <b class="${c}">${fmt(bar.open, S.prec)}</b> H <b class="${c}">${fmt(bar.high, S.prec)}</b> B <b class="${c}">${fmt(bar.low, S.prec)}</b> C <b class="${c}">${fmt(bar.close, S.prec)}</b></div>`;
+    <div>O <b class="${c}">${fmt(bar.open, S.prec)}</b> H <b class="${c}">${fmt(bar.high, S.prec)}</b> B <b class="${c}">${fmt(bar.low, S.prec)}</b> C <b class="${c}">${fmt(bar.close, S.prec)}</b></div>${indLegend()}`;
 }
 
 function renderTfs() {
@@ -222,7 +222,8 @@ function sizeOverlay() {
 function scheduleDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); } }
 function paneSize() {
   const w = overlay.width / (devicePixelRatio || 1), h = overlay.height / (devicePixelRatio || 1);
-  return { w: w - candleSeries.priceScale().width(), h: h - chart.timeScale().height() };
+  const p0 = chart.panes()[0];
+  return { w: w - candleSeries.priceScale().width(), h: p0 ? p0.getHeight() : h - chart.timeScale().height() };
 }
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 
@@ -468,14 +469,15 @@ function renderWatch() {
     ul.innerHTML = '<li class="empty">Votre liste est vide.<br>Appuyez sur ＋ pour ajouter une crypto, une action ou un indice.</li>';
     renderFavbar(); return;
   }
-  let html = S.watch.filter((w) => !w.group || !S.groups.some((g) => g.id === w.group)).map(itemHtml).join('');
+  $('#watchList').classList.toggle('sorted', S.sort !== 'manual');
+  let html = sortItems(S.watch.filter((w) => !w.group || !S.groups.some((g) => g.id === w.group))).map(itemHtml).join('');
   for (const g of S.groups) {
     const items = S.watch.filter((w) => w.group === g.id);
     const col = collapsed.has(g.id);
     html += `<li class="g-head ${col ? 'col' : ''}" data-gid="${esc(g.id)}">
       <span class="g-chev">▾</span><span class="g-name">${esc(g.name)}</span><span class="g-count">${items.length}</span>
       <button class="w-more" data-gmore title="Options du groupe">⋯</button></li>`;
-    if (!col) html += items.length ? items.map(itemHtml).join('') : `<li class="g-empty" data-gempty="${esc(g.id)}">Glissez des symboles ici</li>`;
+    if (!col) html += items.length ? sortItems(items).map(itemHtml).join('') : `<li class="g-empty" data-gempty="${esc(g.id)}">Glissez des symboles ici</li>`;
   }
   ul.innerHTML = html;
   renderFavbar();
@@ -658,13 +660,15 @@ $('#watchList').addEventListener('pointerdown', (e) => {
 
 async function refreshQuotes() {
   if (document.hidden) return;
-  const syms = [...new Set([...S.watch.map((w) => w.symbol), S.symbol])];
+  const syms = [...new Set([...S.watch.map((w) => w.symbol), S.symbol, ...(S.positions || []).map((p) => p.symbol), ...((S.positions || []).length ? ['EURUSD=X'] : [])])];
   if (!syms.length) return;
   try {
     const q = await api(`/quotes?symbols=${encodeURIComponent(syms.join(','))}`);
     const prev = S.quotes; S.quotes = { ...S.quotes, ...q };
     updateWatchPrices(prev);
     updateHeaderQuote();
+    if (S.sort !== 'manual' && !dragW) renderWatch();
+    if (!$('#portPanel').hidden) renderPortfolio();
   } catch {}
 }
 function updateHeaderQuote() {
@@ -678,6 +682,7 @@ function updateHeaderQuote() {
 
 // ============================================================ recherche
 const searchDlg = $('#searchDlg');
+searchDlg.addEventListener('close', () => setTimeout(() => (searchTarget = null), 0));
 function openSearch() { searchDlg.showModal(); $('#searchInput').value = ''; $('#searchResults').innerHTML = ''; $('#searchInput').focus(); }
 $('#symBtn').addEventListener('click', openSearch);
 $('#addSymBtn').addEventListener('click', openSearch);
@@ -704,6 +709,11 @@ $('#searchInput').addEventListener('keydown', (e) => {
 });
 $('#searchResults').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) pickSearch(searchItems[+li.dataset.i]); });
 function pickSearch(r) {
+  if (searchTarget !== null) {
+    const i = searchTarget; searchTarget = null; searchDlg.close();
+    if (MINIS[i]) { MINIS[i].symbol = r.symbol; store.set('minis', MINIS); const m = minis.find((x) => x.i === i); if (m) loadMini(m); }
+    return;
+  }
   if (!S.watch.some((w) => w.symbol === r.symbol)) { S.watch.push({ symbol: r.symbol, name: r.name, group: '', flag: '', fav: false }); saveWatch(); renderWatch(); }
   searchDlg.close(); loadSymbol(r.symbol); refreshQuotes();
   if (mobile()) setView('chart');
@@ -718,18 +728,42 @@ function openAlarmDialog(price) {
   $('#alarmCur').textContent = `Prix actuel : ${fmt(q?.price ?? last?.close, S.prec)} ${curSym(S.currency)}`;
   $('#alarmPrice').value = p != null ? fmt(p, S.prec).replace(/\s| /g, ' ') : '';
   $('#alarmNote').value = '';
+  setAlarmKind('price');
   alarmDlg.showModal(); $('#alarmPrice').select();
 }
 $('#alarmBtn').addEventListener('click', () => openAlarmDialog());
 $('#newAlarmBtn2').addEventListener('click', () => { if (mobile()) setView('chart'); openAlarmDialog(); });
+let alarmKind = 'price';
+function setAlarmKind(k) {
+  alarmKind = k;
+  $$('#alarmKind button').forEach((b) => b.classList.toggle('active', b.dataset.k === k));
+  $$('#alarmForm .k-price').forEach((el) => (el.hidden = k !== 'price'));
+  $$('#alarmForm .k-pct').forEach((el) => (el.hidden = k !== 'pct'));
+}
+$('#alarmKind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) setAlarmKind(b.dataset.k); });
+function alarmCond(a) {
+  if (a.kind === 'pct') {
+    const t = { up: '<span class="up">▲ hausse ≥</span>', down: '<span class="down">▼ baisse ≥</span>' }[a.direction] || '<span style="color:var(--accent)">⇅ variation ≥ ±</span>';
+    return `${t} <b>${String(a.pct).replace('.', ',')} %</b>`;
+  }
+  return `${a.direction === 'above' ? '<span class="up">▲ monte au-dessus de</span>' : '<span class="down">▼ descend sous</span>'} <b>${fmt(a.price)}</b>`;
+}
 $('#alarmForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const price = parsePrice($('#alarmPrice').value);
-  if (!(price > 0)) { toast('Prix invalide'); return; }
+  let body;
+  if (alarmKind === 'pct') {
+    const pct = parsePrice($('#alarmPct').value);
+    if (!(pct > 0)) { toast('Pourcentage invalide'); return; }
+    body = { symbol: S.symbol, name: S.name, kind: 'pct', pct, direction: $('#alarmDir').value, note: $('#alarmNote').value };
+  } else {
+    const price = parsePrice($('#alarmPrice').value);
+    if (!(price > 0)) { toast('Prix invalide'); return; }
+    body = { symbol: S.symbol, name: S.name, price, note: $('#alarmNote').value };
+  }
   try {
-    const a = await api('/alarms', { method: 'POST', body: { symbol: S.symbol, name: S.name, price, note: $('#alarmNote').value } });
+    const a = await api('/alarms', { method: 'POST', body });
     alarmDlg.close();
-    toast(`🔔 Alarme créée : ${esc(shortSym(a.symbol))} ${a.direction === 'above' ? '≥' : '≤'} ${fmt(a.price, S.prec)}`);
+    toast(`🔔 Alarme créée : ${esc(shortSym(a.symbol))} — ${alarmCond(a).replace(/<[^>]+>/g, '')}`);
     askNotifPermission();
     loadAlarms();
   } catch (err) { toast('⚠ ' + esc(err.message)); }
@@ -753,7 +787,7 @@ function renderAlarms() {
     const when = a.triggered_at ? `Déclenchée le ${new Date(a.triggered_at * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} à ${fmt(a.triggered_price)}` : `Créée le ${new Date(a.created_at * 1000).toLocaleDateString('fr-FR')}`;
     return `<li class="a-item ${a.active ? '' : 'done'}" data-sym="${esc(a.symbol)}">
       <div class="a-title">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))} <span class="dim small">${esc(a.name)}</span></div>
-      <div class="a-cond">${a.direction === 'above' ? '<span class="up">▲ monte au-dessus de</span>' : '<span class="down">▼ descend sous</span>'} <b>${fmt(a.price)}</b></div>
+      <div class="a-cond">${alarmCond(a)}</div>
       <div class="a-meta">${esc(when)}${a.note ? ' · 📝 ' + esc(a.note) : ''}</div>
       <div class="a-actions">${a.active ? '' : `<button data-react="${a.id}" title="Réactiver">↻</button>`}<button data-adel="${a.id}" title="Supprimer">✕</button></div></li>`;
   };
@@ -776,13 +810,14 @@ function renderAlarmLines() {
   if (!candleSeries) return;
   alarmLines.forEach((l) => candleSeries.removePriceLine(l)); alarmLines = [];
   for (const a of S.alarms) {
-    if (!a.active || a.symbol !== S.symbol) continue;
+    if (!a.active || a.symbol !== S.symbol || a.kind === 'pct') continue;
     alarmLines.push(candleSeries.createPriceLine({ price: a.price, color: '#f0b429', lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: true, title: '🔔' }));
   }
 }
 function announceAlarm(a) {
-  const verb = a.direction === 'above' ? 'a dépassé' : 'est passé sous';
-  const msg = `${shortSym(a.symbol)} ${verb} ${fmt(a.price)} (prix : ${fmt(a.triggered_price)})`;
+  const msg = a.kind === 'pct'
+    ? `${shortSym(a.symbol)} a bougé de plus de ${a.pct} % (prix : ${fmt(a.triggered_price)})`
+    : `${shortSym(a.symbol)} ${a.direction === 'above' ? 'a dépassé' : 'est passé sous'} ${fmt(a.price)} (prix : ${fmt(a.triggered_price)})`;
   toast('🔔 ' + esc(msg), 'alarm');
   beep();
   if ('Notification' in window && Notification.permission === 'granted') {
@@ -807,10 +842,12 @@ $$('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.da
 function showTab(t) {
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   $('#watchPanel').hidden = t !== 'watch'; $('#alarmsPanel').hidden = t !== 'alarms';
+  $('#portPanel').hidden = t !== 'port'; $('#notesPanel').hidden = t !== 'notes';
+  if (t === 'port') renderPortfolio();
 }
 function setView(v) {
   if (v === 'settings') { openSettings(); return; }
-  document.body.classList.remove('view-watch', 'view-alarms');
+  document.body.classList.remove('view-watch', 'view-alarms', 'view-port', 'view-notes');
   if (v !== 'chart') { document.body.classList.add('view-' + v); showTab(v); }
   $$('#bottomNav button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   if (v === 'chart') scheduleDraw();
@@ -850,6 +887,306 @@ settingsDlg.addEventListener('close', () => { if (mobile()) setView('chart'); })
 $$('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
 
+// ============================================================ indicateurs
+const IND_DEFAULT = {
+  ma1: { on: false, type: 'SMA', p: 20, color: '#f0b429' },
+  ma2: { on: false, type: 'EMA', p: 50, color: '#4c9cff' },
+  ma3: { on: false, type: 'SMA', p: 200, color: '#b07cff' },
+  bb: { on: false, p: 20, k: 2 },
+  rsi: { on: false, p: 14 },
+  macd: { on: false, f: 12, s: 26, sig: 9 },
+  vol: { on: true },
+};
+let IND = Object.assign(JSON.parse(JSON.stringify(IND_DEFAULT)), store.get('ind', {}));
+let indSeries = [];
+
+function smaArr(v, p) { const o = new Array(v.length).fill(NaN); let s = 0; for (let i = 0; i < v.length; i++) { s += v[i]; if (i >= p) s -= v[i - p]; if (i >= p - 1) o[i] = s / p; } return o; }
+function emaArr(v, p) { const o = new Array(v.length).fill(NaN); const k = 2 / (p + 1); let e; for (let i = 0; i < v.length; i++) { if (isNaN(v[i])) continue; e = e === undefined ? v[i] : v[i] * k + e * (1 - k); if (i >= p - 1) o[i] = e; } return o; }
+function rsiArr(c, p) {
+  const o = new Array(c.length).fill(NaN); let g = 0, l = 0;
+  for (let i = 1; i < c.length; i++) {
+    const d = c[i] - c[i - 1], up = Math.max(d, 0), dn = Math.max(-d, 0);
+    if (i <= p) { g += up; l += dn; if (i === p) { g /= p; l /= p; o[i] = 100 - 100 / (1 + g / (l || 1e-12)); } }
+    else { g = (g * (p - 1) + up) / p; l = (l * (p - 1) + dn) / p; o[i] = 100 - 100 / (1 + g / (l || 1e-12)); }
+  }
+  return o;
+}
+function toLine(vals) { const out = []; vals.forEach((v, i) => { if (!isNaN(v)) out.push({ time: S.bars[i].time, value: v }); }); return out; }
+
+function clearIndicators() {
+  indSeries.forEach((x) => { try { chart.removeSeries(x.s); } catch {} }); indSeries = [];
+  for (let i = chart.panes().length - 1; i > 0; i--) { try { chart.removePane(i); } catch {} }
+}
+const closes = () => S.bars.map((b) => b.close);
+function bbBands() {
+  const c = closes(), p = IND.bb.p, mid = smaArr(c, p), up = [], lo = [];
+  for (let i = 0; i < c.length; i++) {
+    if (isNaN(mid[i])) { up.push(NaN); lo.push(NaN); continue; }
+    let s2 = 0; for (let j = i - p + 1; j <= i; j++) s2 += (c[j] - mid[i]) ** 2;
+    const sd = Math.sqrt(s2 / p); up.push(mid[i] + IND.bb.k * sd); lo.push(mid[i] - IND.bb.k * sd);
+  }
+  return { mid, up, lo };
+}
+function macdCalc() {
+  const c = closes(), ef = emaArr(c, IND.macd.f), es = emaArr(c, IND.macd.s);
+  const macd = c.map((_, i) => ef[i] - es[i]);
+  const first = macd.findIndex((v) => !isNaN(v));
+  const sig = new Array(c.length).fill(NaN);
+  if (first >= 0) emaArr(macd.slice(first), IND.macd.sig).forEach((v, i) => (sig[first + i] = v));
+  return { macd, sig };
+}
+// crée les séries (une seule fois) ; les données sont recalculées par refreshIndicators()
+function buildIndicators() {
+  if (!chart || !S.bars.length) return;
+  clearIndicators();
+  const pf = { type: 'price', precision: S.prec, minMove: 1 / 10 ** S.prec };
+  const add = (type, opts, pane, calc) => {
+    const s = chart.addSeries(type, { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pf, ...opts }, pane);
+    indSeries.push({ s, calc }); return s;
+  };
+  const line = (calc, color, pane = 0, w = 1.5, style = 0, extra = {}) => add(LWC.LineSeries, { color, lineWidth: w, lineStyle: style, ...extra }, pane, calc);
+  for (const k of ['ma1', 'ma2', 'ma3']) {
+    const m = IND[k];
+    if (m.on) line(() => toLine(m.type === 'EMA' ? emaArr(closes(), m.p) : smaArr(closes(), m.p)), m.color);
+  }
+  if (IND.bb.on) {
+    line(() => toLine(bbBands().mid), 'rgba(46,196,214,.8)', 0, 1, 2);
+    line(() => toLine(bbBands().up), '#2ec4d6', 0, 1);
+    line(() => toLine(bbBands().lo), '#2ec4d6', 0, 1);
+  }
+  let pane = 1;
+  if (IND.rsi.on) {
+    const s = line(() => toLine(rsiArr(closes(), IND.rsi.p)), '#b07cff', pane, 1.5, 0, { lastValueVisible: true, title: 'RSI ' + IND.rsi.p, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } });
+    [70, 30].forEach((v) => s.createPriceLine({ price: v, color: '#4a5164', lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
+    pane++;
+  }
+  if (IND.macd.on) {
+    add(LWC.HistogramSeries, {}, pane, () => { const { macd, sig } = macdCalc(); return macd.map((v, i) => (!isNaN(v) && !isNaN(sig[i]) ? { time: S.bars[i].time, value: v - sig[i], color: v - sig[i] >= 0 ? 'rgba(34,195,142,.6)' : 'rgba(240,80,95,.6)' } : null)).filter(Boolean); });
+    line(() => toLine(macdCalc().macd), '#4c9cff', pane);
+    line(() => toLine(macdCalc().sig), '#ff9f43', pane);
+  }
+  refreshIndicators();
+  chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1));
+  volSeries.applyOptions({ visible: IND.vol.on });
+  updateLegend({}); scheduleDraw();
+}
+function refreshIndicators() { indSeries.forEach((x) => x.s.setData(x.calc())); }
+function indLegend() {
+  const parts = [];
+  for (const k of ['ma1', 'ma2', 'ma3']) if (IND[k].on) parts.push(`<span style="color:${IND[k].color}">${IND[k].type} ${IND[k].p}</span>`);
+  if (IND.bb.on) parts.push(`<span style="color:#2ec4d6">BB ${IND.bb.p},${IND.bb.k}</span>`);
+  if (IND.rsi.on) parts.push(`<span style="color:#b07cff">RSI ${IND.rsi.p}</span>`);
+  if (IND.macd.on) parts.push(`<span style="color:#4c9cff">MACD</span>`);
+  return parts.length ? `<div class="ind-leg">${parts.join(' · ')}</div>` : '';
+}
+function renderIndDialog() {
+  const ma = (k) => `<div class="ind-row"><label class="sw"><input type="checkbox" data-k="${k}.on" ${IND[k].on ? 'checked' : ''}><span></span></label>
+    <select data-k="${k}.type"><option ${IND[k].type === 'SMA' ? 'selected' : ''}>SMA</option><option ${IND[k].type === 'EMA' ? 'selected' : ''}>EMA</option></select>
+    <span>Moyenne mobile</span><input type="number" min="2" max="500" data-k="${k}.p" value="${IND[k].p}"><input type="color" data-k="${k}.color" value="${IND[k].color}"></div>`;
+  const row = (k, label, extra = '') => `<div class="ind-row"><label class="sw"><input type="checkbox" data-k="${k}.on" ${IND[k].on ? 'checked' : ''}><span></span></label><span class="grow">${label}</span>${extra}</div>`;
+  $('#indBody').innerHTML = `<p class="dim small" style="margin-top:0">Superposés au graphique</p>${ma('ma1')}${ma('ma2')}${ma('ma3')}
+    ${row('bb', 'Bandes de Bollinger', `<input type="number" min="2" max="200" data-k="bb.p" value="${IND.bb.p}"><input type="number" min="0.5" max="5" step="0.5" data-k="bb.k" value="${IND.bb.k}">`)}
+    ${row('vol', 'Volume')}
+    <p class="dim small">Dans un panneau séparé</p>
+    ${row('rsi', 'RSI', `<input type="number" min="2" max="100" data-k="rsi.p" value="${IND.rsi.p}">`)}
+    ${row('macd', 'MACD', `<input type="number" min="2" data-k="macd.f" value="${IND.macd.f}"><input type="number" min="2" data-k="macd.s" value="${IND.macd.s}"><input type="number" min="2" data-k="macd.sig" value="${IND.macd.sig}">`)}
+    <div class="row end"><button class="btn ghost" id="indReset">Réinitialiser</button></div>`;
+  $('#indReset').onclick = () => { IND = JSON.parse(JSON.stringify(IND_DEFAULT)); store.set('ind', IND); renderIndDialog(); buildIndicators(); };
+}
+$('#indBody').addEventListener('change', (e) => {
+  const k = e.target.dataset.k; if (!k) return;
+  const [a, b] = k.split('.');
+  IND[a][b] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' ? Math.max(+e.target.min || 0, +e.target.value || 0) : e.target.value;
+  store.set('ind', IND); buildIndicators();
+});
+$('#indBtn').addEventListener('click', () => { renderIndDialog(); $('#indDlg').showModal(); });
+
+// ============================================================ notes par symbole
+let noteSym = null;
+async function loadNote() {
+  noteSym = S.symbol;
+  $('#notesSym').innerHTML = `${logoHtml(S.symbol, 'sm')} <b>${esc(shortSym(S.symbol))}</b>`;
+  $('#notesStatus').textContent = '';
+  try { const r = await api('/notes?symbol=' + encodeURIComponent(S.symbol)); if (noteSym === S.symbol) { $('#notesText').value = r.text || ''; markNote(); } } catch {}
+}
+function markNote() { $('#notesBtn').classList.toggle('has-note', !!$('#notesText').value.trim()); }
+const saveNote = debounce(async () => {
+  const sym = noteSym, text = $('#notesText').value;
+  try { await api('/notes?symbol=' + encodeURIComponent(sym), { method: 'PUT', body: { text } }); $('#notesStatus').textContent = 'Enregistré ✓'; } catch { $('#notesStatus').textContent = '⚠ non enregistré'; }
+}, 700);
+$('#notesText').addEventListener('input', () => { $('#notesStatus').textContent = '…'; markNote(); saveNote(); });
+$('#notesBtn').addEventListener('click', () => { if (mobile()) setView('notes'); else showTab('notes'); setTimeout(() => $('#notesText').focus(), 50); });
+
+// ============================================================ portefeuille
+S.positions = [];
+async function loadPortfolio() { try { S.positions = await api('/portfolio'); } catch { S.positions = []; } renderPortfolio(); }
+function savePortfolio() { api('/portfolio', { method: 'PUT', body: S.positions }).catch((e) => toast('⚠ ' + esc(e.message))); renderPortfolio(); }
+function toEur(v, cur) {
+  if (cur === 'EUR') return v;
+  const fx = S.quotes['EURUSD=X']?.price;
+  if (cur === 'USD' && fx) return v / fx;
+  return null;
+}
+function renderPortfolio() {
+  const ul = $('#portList'); if (!ul) return;
+  if (!S.positions.length) {
+    $('#portSummary').innerHTML = '';
+    ul.innerHTML = '<li class="empty">Aucune position.<br>Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.</li>';
+    return;
+  }
+  let total = 0, totalCost = 0, costValue = 0, nCost = 0, unknown = false;
+  const rows = S.positions.map((p) => {
+    const q = S.quotes[p.symbol]; const cur = q?.currency || '';
+    const value = q ? p.qty * q.price : null;
+    const vEur = value != null ? toEur(value, cur) : null;
+    if (vEur != null) total += vEur; else unknown = true;
+    let pnl = null, pnlPct = null;
+    if (p.cost && q) {
+      pnl = (q.price - p.cost) * p.qty; pnlPct = (q.price / p.cost - 1) * 100;
+      const cE = toEur(p.cost * p.qty, cur);
+      if (cE != null && vEur != null) { totalCost += cE; costValue += vEur; nCost++; }
+    }
+    return { p, q, cur, value, vEur, pnl, pnlPct };
+  });
+  const totalPnl = nCost && totalCost ? costValue - totalCost : null;
+  const segs = rows.filter((r) => r.vEur > 0).map((r) => `<span style="flex:${r.vEur};background:hsl(${hue(baseOf(r.p.symbol))} 55% 52%)" title="${esc(shortSym(r.p.symbol))} ${(r.vEur / total * 100).toFixed(1)} %"></span>`).join('');
+  $('#portSummary').innerHTML = `<div class="ps-label">Valeur totale</div>
+    <div class="ps-total">${fmt(total, 2)} €${unknown ? ' <span class="dim small">(+ positions sans cours)</span>' : ''}</div>
+    ${totalPnl != null ? `<div class="${totalPnl >= 0 ? 'up' : 'down'} ps-pnl">${totalPnl >= 0 ? '+' : ''}${fmt(totalPnl, 2)} € (${fmtPct(totalPnl / totalCost * 100)})${nCost < S.positions.length ? ' <span class="dim small">sur les positions avec prix d\'achat</span>' : ''}</div>` : ''}
+    <div class="ps-bar">${segs}</div>
+    <div class="dim small">Dollars convertis en euros au cours ${S.quotes['EURUSD=X'] ? 'EUR/USD ' + fmt(S.quotes['EURUSD=X'].price, 4) : '(en attente)'}.</div>`;
+  ul.innerHTML = rows.map(({ p, q, cur, value, vEur, pnl, pnlPct }, i) => `
+    <li class="p-item" data-i="${i}">
+      ${logoHtml(p.symbol)}
+      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}</div><div class="w-name">${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
+      <div class="right"><div class="w-price">${value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
+      <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? (vEur / total * 100).toFixed(1) + ' % du total' : '') : `${pnl >= 0 ? '+' : ''}${fmt(pnl, 2)} (${fmtPct(pnlPct)})`}</div></div>
+    </li>`).join('');
+}
+const posDlg = $('#posDlg'); let posEdit = -1;
+function openPosDialog(i = -1) {
+  posEdit = i; const p = S.positions[i];
+  const opts = [...new Map([...S.watch.map((w) => [w.symbol, w.name]), [S.symbol, S.name], ...(p ? [[p.symbol, p.name]] : [])]).entries()];
+  $('#posSym').innerHTML = opts.map(([s, n]) => `<option value="${esc(s)}">${esc(shortSym(s))} — ${esc(n)}</option>`).join('');
+  $('#posSym').value = p ? p.symbol : S.symbol;
+  $('#posQty').value = p ? String(p.qty).replace('.', ',') : '';
+  $('#posCost').value = p?.cost ? String(p.cost).replace('.', ',') : '';
+  $('#posNote').value = p?.note || '';
+  $('#posTitle').textContent = p ? 'Modifier la position' : 'Nouvelle position';
+  $('#posDel').hidden = !p;
+  posDlg.showModal();
+}
+$('#addPosBtn').addEventListener('click', () => openPosDialog());
+$('#portList').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) openPosDialog(+li.dataset.i); });
+$('#posForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const qty = parsePrice($('#posQty').value); if (!(qty > 0)) return toast('Quantité invalide');
+  const cost = parsePrice($('#posCost').value);
+  const sym = $('#posSym').value;
+  const name = S.watch.find((w) => w.symbol === sym)?.name || (sym === S.symbol ? S.name : sym);
+  const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty, cost: cost > 0 ? cost : null, note: $('#posNote').value.trim() };
+  if (posEdit >= 0) S.positions[posEdit] = pos; else S.positions.push(pos);
+  posDlg.close(); savePortfolio(); refreshQuotes();
+});
+$('#posDel').addEventListener('click', () => {
+  if (posEdit < 0 || !confirm('Supprimer cette position ?')) return;
+  S.positions.splice(posEdit, 1); posDlg.close(); savePortfolio();
+});
+
+// ============================================================ tri de la liste
+const SORTS = { manual: 'Ordre manuel', chg_desc: 'Variation ↓ (meilleures d\'abord)', chg_asc: 'Variation ↑ (pires d\'abord)', name: 'Nom (A → Z)', price: 'Prix ↓' };
+S.sort = store.get('sort', 'manual');
+function sortItems(items) {
+  if (S.sort === 'manual') return items;
+  const q = (w) => S.quotes[w.symbol];
+  const k = { chg_desc: (w) => -(q(w)?.change_pct ?? -1e9), chg_asc: (w) => q(w)?.change_pct ?? 1e9, name: (w) => shortSym(w.symbol), price: (w) => -(q(w)?.price ?? 0) }[S.sort];
+  return [...items].sort((a, b) => { const x = k(a), y = k(b); return x < y ? -1 : x > y ? 1 : 0; });
+}
+$('#sortBtn').addEventListener('click', (e) => {
+  openMenu(`<div class="ctx-title">⇅ Trier la liste</div>${Object.entries(SORTS).map(([k, l]) => `<button data-act="${k}" class="${S.sort === k ? 'on' : ''}">${l}</button>`).join('')}
+    <div class="ctx-label" style="text-transform:none;letter-spacing:0">Le tri s'applique dans chaque groupe. Pour réorganiser à la main, choisissez « Ordre manuel ».</div>`, e.currentTarget, 0, 0, (act) => {
+    S.sort = act; store.set('sort', act); closeMenu(); renderWatch();
+    $('#sortBtn').classList.toggle('on', act !== 'manual');
+  });
+});
+
+// ============================================================ plusieurs graphiques
+let LAYOUT = store.get('layout', 1);
+let MINIS = store.get('minis', []);
+let minis = [];   // {el, chart, series, symbol, tf}
+let searchTarget = null;
+function setLayout(n) {
+  LAYOUT = n; store.set('layout', n);
+  const eff = mobile() ? 1 : n;
+  $('#charts').className = 'l' + eff;
+  const need = eff - 1;
+  while (MINIS.length < need) {
+    const used = new Set([S.symbol, ...MINIS.map((m) => m.symbol)]);
+    const next = S.watch.find((w) => !used.has(w.symbol));
+    MINIS.push({ symbol: next ? next.symbol : S.symbol, tf: '1d' });
+  }
+  store.set('minis', MINIS);
+  minis.forEach((m) => { m.chart.remove(); m.el.remove(); }); minis = [];
+  for (let i = 0; i < need; i++) createMini(i);
+  setTimeout(() => { sizeOverlay(); scheduleDraw(); }, 50);
+}
+function createMini(i) {
+  const cfg = MINIS[i];
+  const el = document.createElement('div'); el.className = 'mini';
+  el.innerHTML = `<div class="mini-head">
+      <button class="mini-sym" title="Changer de symbole"></button>
+      <span class="mini-q"></span><span class="spacer"></span>
+      <select class="mini-tf">${TFS.map(([v, l]) => `<option value="${v}" ${v === cfg.tf ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button class="mini-main" title="Afficher dans le grand graphique">⤢</button></div>
+    <div class="mini-chart"></div>`;
+  $('#charts').appendChild(el);
+  const ch = LWC.createChart(el.querySelector('.mini-chart'), {
+    autoSize: true,
+    layout: { background: { type: 'solid', color: '#0e1015' }, textColor: '#8b91a1', fontSize: 10, attributionLogo: false },
+    grid: { vertLines: { color: '#161a22' }, horzLines: { color: '#161a22' } },
+    rightPriceScale: { borderColor: '#242936' }, timeScale: { borderColor: '#242936', timeVisible: true, rightOffset: 4 },
+    crosshair: { mode: LWC.CrosshairMode.Normal },
+    localization: { locale: 'fr-FR' },
+  });
+  const series = ch.addSeries(LWC.CandlestickSeries, { upColor: '#22c38e', downColor: '#f0505f', borderVisible: false, wickUpColor: '#22c38e', wickDownColor: '#f0505f' });
+  const m = { el, chart: ch, series, i };
+  minis.push(m);
+  el.querySelector('.mini-sym').onclick = () => { searchTarget = i; openSearch(); };
+  el.querySelector('.mini-tf').onchange = (e) => { MINIS[i].tf = e.target.value; store.set('minis', MINIS); loadMini(m); };
+  el.querySelector('.mini-main').onclick = () => {
+    const old = S.symbol; const target = MINIS[i].symbol;
+    MINIS[i].symbol = old; store.set('minis', MINIS);
+    loadSymbol(target); loadMini(m);
+  };
+  loadMini(m);
+}
+async function loadMini(m, refresh = false) {
+  const cfg = MINIS[m.i]; if (!cfg) return;
+  const head = m.el.querySelector('.mini-sym');
+  head.innerHTML = `${logoHtml(cfg.symbol, 'sm')} <b>${esc(shortSym(cfg.symbol))}</b> ▾`;
+  try {
+    const c = await api(`/candles?symbol=${encodeURIComponent(cfg.symbol)}&tf=${cfg.tf}`);
+    const bars = c.candles.map((k) => ({ ...k, time: k.time + TZ }));
+    const last = bars[bars.length - 1]; const prec = decimalsFor(last ? last.close : 1);
+    m.series.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
+    m.series.setData(bars);
+    if (!refresh) m.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 120), to: bars.length + 4 });
+    const q = S.quotes[cfg.symbol];
+    const first = bars[0];
+    m.el.querySelector('.mini-q').innerHTML = last ? `${fmt(last.close, prec)} ${esc(curSym(c.currency))}${q ? ` <span class="${q.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(q.change_pct)}</span>` : ''}` : '';
+    void first;
+  } catch {}
+}
+$('#layoutBtn').addEventListener('click', (e) => {
+  openMenu(`<div class="ctx-title">⊞ Disposition</div>
+    <button data-act="1" class="${LAYOUT === 1 ? 'on' : ''}">▣ Un graphique</button>
+    <button data-act="2" class="${LAYOUT === 2 ? 'on' : ''}">◫ Deux côte à côte</button>
+    <button data-act="3" class="${LAYOUT === 3 ? 'on' : ''}">⊟ Trois (1 grand + 2)</button>
+    <button data-act="4" class="${LAYOUT === 4 ? 'on' : ''}">⊞ Quatre</button>
+    <div class="ctx-label" style="text-transform:none;letter-spacing:0">Cliquez le nom d'un petit graphique pour changer de symbole, ⤢ pour l'agrandir.</div>`, e.currentTarget, 0, 0, (act) => { closeMenu(); setLayout(+act); });
+});
+setInterval(() => { if (!document.hidden) minis.forEach((m) => loadMini(m, true)); }, 20000);
+
 // ============================================================ démarrage
 let started = false;
 async function start() {
@@ -858,8 +1195,12 @@ async function start() {
   $('#app').hidden = false;
   renderTfs(); initChart();
   try { await loadWatch(); } catch { return; }
+  await loadPortfolio();
   await loadSymbol(S.symbol, S.tf);
   loadAlarms(); refreshQuotes();
+  setLayout(LAYOUT);
+  $('#sortBtn').classList.toggle('on', S.sort !== 'manual');
+  matchMedia('(max-width: 860px)').addEventListener('change', () => setLayout(LAYOUT));
   setInterval(refreshQuotes, 10000);
   setInterval(refreshCandles, 12000);
   setInterval(loadAlarms, 15000);
@@ -870,6 +1211,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWor
 
 (async () => {
   if (!CODE) return showLogin();
-  try { await api('/auth/check'); start(); } catch { /* showLogin déjà appelé si 401 */ if (!$('#login').hidden) return; toast('Serveur injoignable'); }
+  try { const r = await api('/auth/check'); $('#verTxt').textContent = r.version || '?'; start(); } catch { /* showLogin déjà appelé si 401 */ if (!$('#login').hidden) return; toast('Serveur injoignable'); }
 })();
 })();

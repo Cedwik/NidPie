@@ -38,6 +38,9 @@
     <div class="quote"><span id="symPrice"></span><span id="symChg"></span></div>
     <div id="tfs" class="seg"></div>
     <div class="spacer"></div>
+    <button id="indBtn" class="btn ghost" title="Indicateurs"><span class="fx">ƒx</span><span class="lbl">Indicateurs</span></button>
+    <button id="layoutBtn" class="btn ghost icon desk" title="Disposition des graphiques">⊞</button>
+    <button id="notesBtn" class="btn ghost icon" title="Notes sur ce symbole">📝</button>
     <button id="alarmBtn" class="btn ghost" title="Nouvelle alarme"><span>🔔</span><span class="lbl">Alarme</span></button>
     <button id="settingsBtn" class="btn ghost icon" title="Réglages">⚙</button>
   </header>
@@ -58,6 +61,7 @@
       <button id="clearBtn" title="Effacer tous les dessins de ce graphique"><svg viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20" stroke="currentColor" stroke-width="2"/></svg></button>
     </nav>
 
+    <div id="charts" class="l1">
     <div id="chartWrap">
       <div id="chart"></div>
       <canvas id="overlay"></canvas>
@@ -65,18 +69,30 @@
       <div id="hint" hidden></div>
       <div id="loading" hidden>Chargement…</div>
     </div>
+    </div>
 
     <aside id="side">
       <div class="tabs">
         <button data-tab="watch" class="active">Liste de suivi</button>
         <button data-tab="alarms">Alarmes <span id="alarmCount" class="badge" hidden></span></button>
+        <button data-tab="port">Portefeuille</button>
+        <button data-tab="notes">Notes</button>
       </div>
       <section id="watchPanel" class="panel">
         <div class="panel-head">
           <span class="ph-actions"><button id="addSymBtn" class="btn tiny" title="Ajouter un symbole">＋ Symbole</button><button id="addGroupBtn" class="btn tiny" title="Nouveau groupe">＋ Groupe</button></span>
-          <span class="dim small right">Prix</span><span class="dim small right">Var.</span>
+          <span class="dim small right">Prix</span><span class="dim small right">Var.</span><button id="sortBtn" class="btn tiny sortb" title="Trier la liste">⇅</button>
         </div>
         <ul id="watchList" class="list"></ul>
+      </section>
+      <section id="portPanel" class="panel" hidden>
+        <div id="portSummary" class="port-sum"></div>
+        <div class="panel-head single"><button id="addPosBtn" class="btn tiny wide">＋ Ajouter une position</button></div>
+        <ul id="portList" class="list"></ul>
+      </section>
+      <section id="notesPanel" class="panel" hidden>
+        <div class="notes-head"><span id="notesSym"></span><span id="notesStatus" class="dim small"></span></div>
+        <textarea id="notesText" placeholder="Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…&#10;&#10;Enregistrement automatique."></textarea>
       </section>
       <section id="alarmsPanel" class="panel" hidden>
         <div class="panel-head single">
@@ -91,6 +107,7 @@
     <button data-view="chart" class="active"><span>📈</span>Graphique</button>
     <button data-view="watch"><span>☰</span>Liste</button>
     <button data-view="alarms"><span>🔔</span>Alarmes</button>
+    <button data-view="port"><span>💼</span>Portef.</button>
     <button data-view="settings"><span>⚙</span>Réglages</button>
   </nav>
 </div>
@@ -107,11 +124,34 @@
   <form method="dialog" id="alarmForm">
     <div class="dlg-title">Nouvelle alarme</div>
     <div class="field"><label>Symbole</label><div id="alarmSym" class="strong"></div><div id="alarmCur" class="dim small"></div></div>
-    <div class="field"><label for="alarmPrice">Prix cible</label><input id="alarmPrice" inputmode="decimal" required></div>
+    <div class="seg kind" id="alarmKind"><button type="button" data-k="price" class="active">Prix cible</button><button type="button" data-k="pct">Variation %</button></div>
+    <div class="field k-price"><label for="alarmPrice">Prix cible</label><input id="alarmPrice" inputmode="decimal"></div>
+    <div class="field k-pct" hidden><label for="alarmPct">Variation (sur 24 h pour les cryptos, sur la journée pour les actions)</label>
+      <div class="row" style="margin-top:0"><input id="alarmPct" inputmode="decimal" value="5" style="max-width:110px"><span>%</span>
+      <select id="alarmDir"><option value="both">dans un sens ou l'autre</option><option value="up">à la hausse</option><option value="down">à la baisse</option></select></div></div>
     <div class="field"><label for="alarmNote">Note (facultatif)</label><input id="alarmNote" maxlength="120" placeholder="ex : cassure de la résistance"></div>
-    <p class="dim small">Le sens (hausse ou baisse) est déduit du prix actuel. L'alarme sonne une fois puis se désactive.</p>
+    <p class="dim small k-price">Le sens (hausse ou baisse) est déduit du prix actuel. L'alarme sonne une fois puis se désactive.</p>
+    <p class="dim small k-pct" hidden>Exemple : 5 % → vous êtes prévenu si le symbole gagne ou perd 5 % ou plus. L'alarme sonne une fois puis se désactive.</p>
     <div class="row end"><button class="btn ghost" value="cancel" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Créer l'alarme</button></div>
   </form>
+</dialog>
+
+<!-- Position du portefeuille -->
+<dialog id="posDlg" class="dlg small">
+  <form method="dialog" id="posForm">
+    <div class="dlg-title" id="posTitle">Nouvelle position</div>
+    <div class="field"><label for="posSym">Symbole</label><select id="posSym"></select></div>
+    <div class="field"><label for="posQty">Quantité détenue</label><input id="posQty" inputmode="decimal" placeholder="ex : 0,25" required></div>
+    <div class="field"><label for="posCost">Prix moyen d'achat (facultatif, pour calculer le gain)</label><input id="posCost" inputmode="decimal" placeholder="ex : 62 000"></div>
+    <div class="field"><label for="posNote">Note (facultatif)</label><input id="posNote" maxlength="80" placeholder="ex : sur le Ledger"></div>
+    <div class="row end"><button class="btn ghost danger-txt" type="button" id="posDel" hidden>Supprimer</button><span class="spacer"></span><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
+  </form>
+</dialog>
+
+<!-- Indicateurs -->
+<dialog id="indDlg" class="dlg small">
+  <div class="dlg-head"><div class="dlg-title">Indicateurs</div><button class="btn ghost icon" data-close>✕</button></div>
+  <div class="dlg-body" id="indBody"></div>
 </dialog>
 
 <!-- Réglages -->
@@ -130,11 +170,14 @@
 
     <h3>Application Windows</h3>
     <p class="small">Le bandeau de prix et l'icône près de l'horloge, reliés à ce serveur.</p>
-    <div class="row"><a class="btn primary" href="download/VigieBar.exe" download>⬇ Télécharger VigieBar.exe</a></div>
+    <div class="row"><a class="btn primary" href="download/VigieBar.exe" download>⬇ Télécharger VigieBar.exe</a><a class="btn" href="https://github.com/Cedwik/Vigie/releases/latest" target="_blank" rel="noopener">Toutes les versions</a></div>
     <p class="small dim">Au premier lancement, indiquez :<br>Adresse du serveur : <code id="srvUrl"></code><br>Code d'accès : celui que vous utilisez ici.</p>
 
     <h3>Téléphone</h3>
     <p class="small dim">Ouvrez ce site dans Chrome (Android) ou Safari (iPhone), puis « Ajouter à l'écran d'accueil ». Vigie s'ouvrira comme une application.</p>
+
+    <h3>Version</h3>
+    <p class="small dim">Vigie version <b id="verTxt">?</b> · mises à jour automatiques depuis <a href="https://github.com/Cedwik/Vigie" target="_blank" rel="noopener">GitHub</a></p>
 
     <h3>Session</h3>
     <button id="logoutBtn" class="btn ghost">Se déconnecter de cet appareil</button>

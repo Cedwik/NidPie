@@ -1,0 +1,107 @@
+# Vigie — votre plateforme de marchés perso
+
+- **Serveur** (Rust) sur le ZimaOS : site web, données, surveillance des prix 24 h/24, alertes Telegram.
+- **Site** : graphiques en chandeliers, outils de dessin, liste de suivi (cryptos, actions, indices, ETF), alarmes. Il s'installe sur le téléphone comme une application.
+- **VigieBar.exe** (Rust) : le bandeau de prix et l'icône près de l'horloge sur Windows, synchronisés avec le serveur.
+
+Sources des prix : Binance pour les cryptos, Yahoo Finance pour les actions, indices et ETF. Gratuit et sans compte.
+Les cotations d'actions Yahoo peuvent avoir quelques minutes de retard selon la bourse.
+
+---
+
+## 1. Installer le serveur sur le ZimaOS
+
+Le serveur est construit automatiquement par GitHub à chaque modification. Le Zima n'a donc plus rien à compiler : il télécharge l'image toute prête. **Watchtower** vérifie toutes les 10 minutes s'il existe une nouvelle version et l'installe tout seul. Vos données sont conservées.
+
+Dans le terminal du Zima (Réglages → Mode développeur → Terminal web) :
+
+```
+mkdir -p /DATA/AppData/vigie && cd /DATA/AppData/vigie
+curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Cedwik/Vigie/main/docker-compose.yml
+sed -i 's/change-moi/VOTRE-CODE/' docker-compose.yml
+sudo docker compose up -d
+```
+
+Remplacez `VOTRE-CODE` par le code d'accès de votre choix. Ouvrez ensuite `http://ADRESSE-DU-ZIMA:8420`.
+
+- Pour voir les messages du serveur : `sudo docker logs -f vigie`.
+- Pour connaître la version installée : ⚙ Réglages → Version, sur le site.
+- Pour forcer une mise à jour sans attendre : `cd /DATA/AppData/vigie && sudo docker compose pull && sudo docker compose up -d`.
+
+> Si le téléchargement de l'image échoue avec `unauthorized` ou `denied`, rendez le paquet public : sur GitHub, ouvrez votre profil → **Packages** → **vigie** → **Package settings** → **Change visibility** → **Public**.
+
+<details><summary>Ancienne méthode : compiler sur le Zima</summary>
+
+Copiez tout le dépôt dans `/DATA/AppData/vigie`, puis lancez `sudo docker compose -f docker-compose.local.yml up -d --build`.
+</details>
+
+## 2. Alertes Telegram (même téléphone verrouillé)
+
+Sur le site, ouvrez **⚙ Réglages**, puis **Alertes Telegram**, et suivez les 3 étapes :
+1. Dans Telegram, ouvrez **@BotFather**, envoyez `/newbot` et récupérez le **jeton**.
+2. Collez le jeton, puis cliquez sur **Enregistrer**.
+3. Envoyez `/start` à votre nouveau bot, cliquez sur **Détecter ma conversation**, puis sur **Envoyer un test**.
+
+## 3. Sur le téléphone
+
+- **À la maison (Wi-Fi)** : ouvrez `http://ADRESSE-DU-ZIMA:8420` dans Chrome, puis menu **⋮ → Ajouter à l'écran d'accueil**.
+- **En dehors de chez vous** : installez **Tailscale** (gratuit) sur le Zima (boutique d'applications ZimaOS) et sur le téléphone.
+  Pour une vraie installation d'application, avec notifications du navigateur, il faut une adresse en HTTPS. Pour l'obtenir, tapez sur le Zima :
+  `tailscale serve --bg 8420`
+  Vous obtenez une adresse du type `https://zima.votre-reseau.ts.net`. Ouvrez-la sur le téléphone et ajoutez-la à l'écran d'accueil.
+- Dans tous les cas, les **alertes Telegram** arrivent partout, sans rien de plus.
+
+## 4. VigieBar sur Windows
+
+1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger VigieBar.exe**. Vous le trouvez aussi dans les [Releases GitHub](https://github.com/Cedwik/Vigie/releases/latest).
+2. Lancez-le. Au premier démarrage, la fenêtre **Connexion** s'ouvre : indiquez l'adresse du serveur (`http://ADRESSE-DU-ZIMA:8420`) et votre code.
+3. Utilisation :
+   - **Bandeau** : glissez-le pour le déplacer. Un double-clic ou un clic droit ouvre les alarmes et les réglages.
+   - **Icône près de l'horloge** : passez la souris dessus pour voir les prix, faites un clic droit pour le menu (ouvrir le site, afficher ou masquer le bandeau, lancement au démarrage, quitter).
+   - **Onglet Bandeau** : choisissez quels symboles de votre liste de suivi apparaissent dans le bandeau.
+   - Une alarme créée sur le PC, le site ou le téléphone est la même partout. Quand elle se déclenche, vous recevez une notification Windows **et** un message Telegram.
+
+Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », car l'exe n'est pas signé. Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
+
+## Liste de suivi
+
+- **Réorganiser** : glissez la poignée ⋮⋮ à gauche d'un symbole, y compris vers un autre groupe.
+- **Groupes** : utilisez **＋ Groupe**. Cliquez sur le titre d'un groupe pour le replier ; son menu ⋯ permet de le renommer, le déplacer ou le supprimer.
+- **Menu d'un symbole** : bouton ⋯, clic droit ou appui long sur téléphone. Vous y trouvez favori, drapeau de couleur, groupe, création d'alarme et suppression.
+- **Favoris ★** : ils apparaissent dans la barre de raccourcis sous l'en-tête, et dans le bandeau VigieBar si vous n'y avez pas choisi d'autres symboles.
+- **Unités de temps** : 1m, 5m, 15m, 30m, 1H, 2H, 4H, 1J, 1S, 1M (mois), 3M (trimestre).
+
+## Graphiques et analyse
+
+- **Indicateurs (ƒx)** : 3 moyennes mobiles (SMA ou EMA, période et couleur réglables), bandes de Bollinger, volume, RSI et MACD dans des panneaux séparés.
+- **Disposition (⊞)** : 1, 2, 3 ou 4 graphiques à la fois. Cliquez sur le nom d'un petit graphique pour changer de symbole, et sur ⤢ pour l'afficher dans le grand graphique.
+- **Notes (📝)** : un bloc-notes pour chaque symbole, enregistré automatiquement. L'icône devient dorée quand le symbole a une note.
+- **Tri de la liste (⇅)** : par variation, par nom ou par prix. Le tri s'applique dans chaque groupe.
+
+## Portefeuille
+
+Dans l'onglet **Portefeuille** (« Portef. » sur téléphone), ajoutez ce que vous détenez : symbole, quantité et, si vous le souhaitez, votre prix moyen d'achat.
+Vous voyez alors la valeur de chaque position, la valeur totale en euros (les dollars sont convertis au cours EUR/USD), la répartition, et vos gains ou pertes.
+
+## Alarmes
+
+- **Prix cible** : l'alarme sonne quand le prix franchit un niveau.
+- **Variation %** : l'alarme sonne quand le symbole bouge de X % ou plus. C'est mesuré sur 24 h pour les cryptos et sur la journée pour les actions, à la hausse, à la baisse ou dans les deux sens.
+
+Les alertes arrivent sur Telegram, sur le site et dans VigieBar.
+
+## Raccourcis du site (ordinateur)
+
+- `/` ou `Ctrl+K` : rechercher un symbole
+- `Échap` : annuler l'outil de dessin en cours
+- `Suppr` : effacer le dessin sélectionné
+- Un clic sur un dessin le sélectionne. Faites glisser ses poignées pour le modifier, ou le dessin entier pour le déplacer.
+
+## Contenu du dossier
+
+| Dossier | Rôle |
+|---|---|
+| `server/` | Serveur Rust (axum) : API, stockage, alarmes, Telegram |
+| `web/` | Site (HTML/JS + Lightweight Charts de TradingView, licence Apache 2.0) |
+| `vigiebar/` | Application Windows Rust (egui + tray-icon) |
+| `Dockerfile`, `docker-compose.yml` | Installation sur le ZimaOS |

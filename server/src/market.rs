@@ -544,6 +544,8 @@ fn mock_base(symbol: &str) -> f64 {
         3200.0
     } else if symbol.contains("GSPC") {
         6000.0
+    } else if symbol.ends_with("=X") {
+        1.08
     } else {
         50.0 + (seed_of(symbol) % 400) as f64
     }

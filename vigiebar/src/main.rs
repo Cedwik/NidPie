@@ -79,6 +79,10 @@ struct Alarm {
     name: String,
     price: f64,
     direction: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    pct: Option<f64>,
     active: bool,
     #[serde(default)]
     triggered_at: Option<i64>,
@@ -186,14 +190,23 @@ fn worker(cfg: Arc<Mutex<Config>>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, w
                 if let Some(seen) = &s.seen {
                     for a in alarms.iter().filter(|a| a.triggered_at.is_some()) {
                         if !seen.contains(&format!("{}{}", a.id, a.triggered_at.unwrap())) {
-                            let verb = if a.direction == "above" { "a dépassé" } else { "est passé sous" };
-                            let body = format!(
-                                "{} {verb} {}\nPrix actuel : {}{}",
-                                short(&a.symbol),
-                                fmt_price(a.price),
-                                fmt_price(a.triggered_price.unwrap_or(a.price)),
-                                a.note.as_deref().map(|n| format!("\n{n}")).unwrap_or_default()
-                            );
+                            let note = a.note.as_deref().map(|n| format!("\n{n}")).unwrap_or_default();
+                            let body = if a.kind == "pct" {
+                                format!(
+                                    "{} a bougé de plus de {} % sur la période\nPrix actuel : {}{note}",
+                                    short(&a.symbol),
+                                    a.pct.unwrap_or(0.0),
+                                    fmt_price(a.triggered_price.unwrap_or(0.0))
+                                )
+                            } else {
+                                let verb = if a.direction == "above" { "a dépassé" } else { "est passé sous" };
+                                format!(
+                                    "{} {verb} {}\nPrix actuel : {}{note}",
+                                    short(&a.symbol),
+                                    fmt_price(a.price),
+                                    fmt_price(a.triggered_price.unwrap_or(a.price))
+                                )
+                            };
                             notify(&format!("🔔 Alarme {}", short(&a.symbol)), &body);
                         }
                     }
@@ -704,11 +717,20 @@ impl VigieApp {
             sorted.sort_by_key(|a| (!a.active, -(a.triggered_at.unwrap_or(0))));
             for a in &sorted {
                 ui.horizontal(|ui| {
-                    let (arrow, col) = if a.direction == "above" { ("▲ au-dessus de", UP) } else { ("▼ sous", DOWN) };
                     let alpha = if a.active { 1.0 } else { 0.55 };
                     ui.label(RichText::new(short(&a.symbol)).strong().color(TXT.gamma_multiply(alpha)));
-                    ui.label(RichText::new(arrow).color(col.gamma_multiply(alpha)));
-                    ui.label(RichText::new(fmt_price(a.price)).strong().color(TXT.gamma_multiply(alpha)));
+                    if a.kind == "pct" {
+                        let (txt, col) = match a.direction.as_str() {
+                            "up" => (format!("hausse ≥ {} %", a.pct.unwrap_or(0.0)), UP),
+                            "down" => (format!("baisse ≥ {} %", a.pct.unwrap_or(0.0)), DOWN),
+                            _ => (format!("variation ≥ ±{} %", a.pct.unwrap_or(0.0)), ACCENT),
+                        };
+                        ui.label(RichText::new(txt).color(col.gamma_multiply(alpha)));
+                    } else {
+                        let (arrow, col) = if a.direction == "above" { ("▲ au-dessus de", UP) } else { ("▼ sous", DOWN) };
+                        ui.label(RichText::new(arrow).color(col.gamma_multiply(alpha)));
+                        ui.label(RichText::new(fmt_price(a.price)).strong().color(TXT.gamma_multiply(alpha)));
+                    }
                     if !a.active {
                         ui.label(RichText::new(format!("déclenchée ({})", fmt_price(a.triggered_price.unwrap_or(0.0)))).color(DIM).size(11.0));
                     }

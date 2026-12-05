@@ -16,7 +16,7 @@ use market::Market;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use store::{Alarm, Group, Store, WatchItem, new_id, now};
+use store::{Alarm, Group, Position, Store, WatchItem, new_id, now};
 use tower_http::{compression::CompressionLayer, cors::CorsLayer, services::{ServeDir, ServeFile}};
 
 #[derive(Clone)]
@@ -71,7 +71,9 @@ async fn main() {
     tokio::spawn(alarm_loop(state.clone()));
 
     let api = Router::new()
-        .route("/auth/check", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/auth/check", get(|| async { Json(json!({ "ok": true, "version": version() })) }))
+        .route("/portfolio", get(get_portfolio).put(put_portfolio))
+        .route("/notes", get(get_note).put(put_note))
         .route("/search", get(search))
         .route("/candles", get(candles))
         .route("/quotes", get(quotes))
@@ -86,7 +88,7 @@ async fn main() {
         .route("/telegram/test", post(test_telegram))
         .route("/revision", get(revision))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth))
-        .route("/ping", get(|| async { Json(json!({ "ok": true, "app": "vigie" })) }))
+        .route("/ping", get(|| async { Json(json!({ "ok": true, "app": "vigie", "version": version() })) }))
         .route("/logo", get(logo));
 
     let index = format!("{web_dir}/index.html");
@@ -99,11 +101,15 @@ async fn main() {
         .with_state(state);
 
     println!("==============================================");
-    println!(" Vigie démarré sur le port {port}{}", if mock { "  (MODE SIMULÉ)" } else { "" });
+    println!(" Vigie (version {}) démarré sur le port {port}{}", version(), if mock { "  (MODE SIMULÉ)" } else { "" });
     println!(" Code d'accès : {code}");
     println!("==============================================");
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port occupé");
     axum::serve(listener, app).await.unwrap();
+}
+
+fn version() -> String {
+    std::env::var("VIGIE_VERSION").unwrap_or_else(|_| "dev".into())
 }
 
 // -------------------------------------------------------------------- authentification
@@ -202,11 +208,32 @@ struct NewAlarm {
     symbol: String,
     #[serde(default)]
     name: String,
+    #[serde(default)]
     price: f64,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    pct: Option<f64>,
+    #[serde(default)]
+    direction: Option<String>,
     #[serde(default)]
     note: Option<String>,
 }
 async fn add_alarm(State(st): State<AppState>, Json(a): Json<NewAlarm>) -> ApiResult {
+    if a.kind.as_deref() == Some("pct") {
+        let pct = a.pct.filter(|p| p.is_finite() && *p > 0.0).ok_or_else(|| err(StatusCode::BAD_REQUEST, "pourcentage invalide"))?;
+        let dir = match a.direction.as_deref() { Some("up") => "up", Some("down") => "down", _ => "both" };
+        let name = if a.name.is_empty() { a.symbol.clone() } else { a.name };
+        let alarm = Alarm {
+            id: new_id(), symbol: a.symbol, name, price: 0.0, direction: dir.into(), kind: "pct".into(), pct: Some(pct),
+            active: true, created_at: now(), triggered_at: None, triggered_price: None,
+            note: a.note.filter(|n| !n.trim().is_empty()),
+        };
+        let mut d = st.store.data.write().await;
+        d.alarms.push(alarm.clone());
+        st.store.save(&mut d);
+        return Ok(Json(json!(alarm)));
+    }
     if !(a.price.is_finite() && a.price > 0.0) {
         return Err(err(StatusCode::BAD_REQUEST, "prix invalide"));
     }
@@ -224,6 +251,8 @@ async fn add_alarm(State(st): State<AppState>, Json(a): Json<NewAlarm>) -> ApiRe
         name,
         price: a.price,
         direction: direction.into(),
+        kind: "price".into(),
+        pct: None,
         active: true,
         created_at: now(),
         triggered_at: None,
@@ -255,7 +284,7 @@ async fn reactivate_alarm(State(st): State<AppState>, Path(id): Path<String>) ->
         a.active = true;
         a.triggered_at = None;
         a.triggered_price = None;
-        if let Some(p) = current {
+        if let (Some(p), true) = (current, a.kind == "price") {
             a.direction = if a.price < p { "below".into() } else { "above".into() };
         }
     }
@@ -265,6 +294,35 @@ async fn reactivate_alarm(State(st): State<AppState>, Path(id): Path<String>) ->
 
 async fn revision(State(st): State<AppState>) -> Json<Value> {
     Json(json!({ "revision": st.store.data.read().await.revision }))
+}
+
+// -------------------------------------------------------------------- portefeuille & notes
+async fn get_portfolio(State(st): State<AppState>) -> Json<Value> {
+    Json(json!(st.store.data.read().await.positions))
+}
+async fn put_portfolio(State(st): State<AppState>, Json(list): Json<Vec<Position>>) -> Json<Value> {
+    let mut d = st.store.data.write().await;
+    d.positions = list.into_iter().filter(|p| p.qty.is_finite()).collect();
+    st.store.save(&mut d);
+    Json(json!(d.positions))
+}
+async fn get_note(State(st): State<AppState>, Query(q): Query<SymQ>) -> Json<Value> {
+    let d = st.store.data.read().await;
+    Json(json!({ "text": d.notes.get(&q.symbol).cloned().unwrap_or_default() }))
+}
+#[derive(Deserialize)]
+struct NoteBody {
+    text: String,
+}
+async fn put_note(State(st): State<AppState>, Query(q): Query<SymQ>, Json(b): Json<NoteBody>) -> Json<Value> {
+    let mut d = st.store.data.write().await;
+    if b.text.trim().is_empty() {
+        d.notes.remove(&q.symbol);
+    } else {
+        d.notes.insert(q.symbol, b.text.chars().take(20000).collect());
+    }
+    st.store.save(&mut d);
+    Json(json!({ "ok": true }))
 }
 
 // -------------------------------------------------------------------- dessins
@@ -408,18 +466,29 @@ async fn alarm_loop(st: AppState) {
             continue;
         }
         let quotes = st.market.quotes(&symbols).await;
-        let mut fired: Vec<(Alarm, f64, String)> = vec![];
+        let mut fired: Vec<(Alarm, f64, String, f64)> = vec![];
         {
             let mut d = st.store.data.write().await;
             let t = now();
             for a in d.alarms.iter_mut().filter(|a| a.active) {
                 let Some(q) = quotes.get(&a.symbol) else { continue };
-                let hit = if a.direction == "above" { q.price >= a.price } else { q.price <= a.price };
+                let hit = if a.kind == "pct" {
+                    let p = a.pct.unwrap_or(f64::MAX);
+                    match a.direction.as_str() {
+                        "up" => q.change_pct >= p,
+                        "down" => q.change_pct <= -p,
+                        _ => q.change_pct.abs() >= p,
+                    }
+                } else if a.direction == "above" {
+                    q.price >= a.price
+                } else {
+                    q.price <= a.price
+                };
                 if hit {
                     a.active = false;
                     a.triggered_at = Some(t);
                     a.triggered_price = Some(q.price);
-                    fired.push((a.clone(), q.price, q.currency.clone()));
+                    fired.push((a.clone(), q.price, q.currency.clone(), q.change_pct));
                 }
             }
             if !fired.is_empty() {
@@ -427,16 +496,19 @@ async fn alarm_loop(st: AppState) {
             }
         }
         let mut grouped: HashMap<String, Vec<String>> = HashMap::new();
-        for (a, p, cur) in fired {
+        for (a, p, cur, chg) in fired {
             let c = cur_symbol(&cur);
-            let verb = if a.direction == "above" { "📈 a dépassé" } else { "📉 est passé sous" };
             let note = a.note.as_deref().map(|n| format!("\n📝 {n}")).unwrap_or_default();
-            let msg = format!(
-                "🔔 <b>{}</b> {verb} <b>{} {c}</b>\nPrix actuel : {} {c}{note}",
-                a.name,
-                fmt_price(a.price),
-                fmt_price(p)
-            );
+            let msg = if a.kind == "pct" {
+                let arrow = if chg >= 0.0 { "📈" } else { "📉" };
+                format!(
+                    "🔔 <b>{}</b> {arrow} bouge de <b>{:+.2} %</b> (seuil ±{} %)\nPrix actuel : {} {c}{note}",
+                    a.name, chg, a.pct.unwrap_or(0.0), fmt_price(p)
+                )
+            } else {
+                let verb = if a.direction == "above" { "📈 a dépassé" } else { "📉 est passé sous" };
+                format!("🔔 <b>{}</b> {verb} <b>{} {c}</b>\nPrix actuel : {} {c}{note}", a.name, fmt_price(a.price), fmt_price(p))
+            };
             println!("[alarme] {} {} {}", a.symbol, a.direction, a.price);
             grouped.entry(a.symbol.clone()).or_default().push(msg);
         }

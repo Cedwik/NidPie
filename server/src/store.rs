@@ -30,8 +30,13 @@ pub struct Alarm {
     pub symbol: String,
     pub name: String,
     pub price: f64,
-    /// "above" ou "below"
+    /// "above" / "below" (prix) ou "up" / "down" / "both" (variation %)
     pub direction: String,
+    /// "price" (prix cible) ou "pct" (variation sur 24 h / du jour)
+    #[serde(default = "kind_price")]
+    pub kind: String,
+    #[serde(default)]
+    pub pct: Option<f64>,
     pub active: bool,
     pub created_at: i64,
     #[serde(default)]
@@ -40,6 +45,24 @@ pub struct Alarm {
     pub triggered_price: Option<f64>,
     #[serde(default)]
     pub note: Option<String>,
+}
+
+fn kind_price() -> String {
+    "price".into()
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Position {
+    pub id: String,
+    pub symbol: String,
+    #[serde(default)]
+    pub name: String,
+    pub qty: f64,
+    /// prix de revient unitaire (dans la devise du symbole), facultatif
+    #[serde(default)]
+    pub cost: Option<f64>,
+    #[serde(default)]
+    pub note: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -61,6 +84,11 @@ pub struct Data {
     /// Dessins par symbole (format libre géré par le site)
     #[serde(default)]
     pub drawings: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub positions: Vec<Position>,
+    /// Notes par symbole
+    #[serde(default)]
+    pub notes: HashMap<String, String>,
     #[serde(default)]
     pub telegram: Telegram,
     #[serde(default)]
@@ -89,6 +117,8 @@ impl Default for Data {
             groups: vec![],
             alarms: vec![],
             drawings: HashMap::new(),
+            positions: vec![],
+            notes: HashMap::new(),
             telegram: Telegram::default(),
             access_code: String::new(),
             revision: 0,

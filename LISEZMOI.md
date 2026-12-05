@@ -11,23 +11,29 @@ Les cotations d'actions Yahoo peuvent avoir quelques minutes de retard selon la 
 
 ## 1. Installer le serveur sur le ZimaOS
 
-1. Décompressez l'archive et copiez le dossier **`vigie`** sur le Zima, dans `/DATA/AppData/vigie`.
-   Vous pouvez passer par l'application Fichiers de ZimaOS ou par le partage réseau.
-2. Ouvrez `docker-compose.yml` et remplacez `change-moi` par **votre code d'accès**.
-3. Ouvrez un terminal sur le Zima (SSH, ou le terminal de ZimaOS) et tapez :
+Le serveur est construit automatiquement par GitHub à chaque modification. Le Zima n'a donc plus rien à compiler : il télécharge l'image toute prête. **Watchtower** vérifie toutes les 10 minutes s'il existe une nouvelle version et l'installe tout seul. Vos données sont conservées.
 
-   ```
-   cd /DATA/AppData/vigie
-   docker compose up -d --build
-   ```
+Dans le terminal du Zima (Réglages → Mode développeur → Terminal web) :
 
-   La première construction prend environ 5 à 15 minutes : elle compile le serveur **et** VigieBar.exe.
-   Les fois suivantes, c'est beaucoup plus rapide.
-4. Ouvrez `http://ADRESSE-DU-ZIMA:8420` dans un navigateur, puis entrez votre code.
+```
+mkdir -p /DATA/AppData/vigie && cd /DATA/AppData/vigie
+curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Cedwik/Vigie/main/docker-compose.yml
+sed -i 's/change-moi/VOTRE-CODE/' docker-compose.yml
+sudo docker compose up -d
+```
 
-Pour voir les messages du serveur : `docker logs -f vigie`.
-Pour mettre à jour après une nouvelle version : recopiez les fichiers, puis relancez `docker compose up -d --build`.
-Vos listes, dessins et alarmes sont conservés dans `/DATA/AppData/vigie/data`.
+Remplacez `VOTRE-CODE` par le code d'accès de votre choix. Ouvrez ensuite `http://ADRESSE-DU-ZIMA:8420`.
+
+- Pour voir les messages du serveur : `sudo docker logs -f vigie`.
+- Pour connaître la version installée : ⚙ Réglages → Version, sur le site.
+- Pour forcer une mise à jour sans attendre : `cd /DATA/AppData/vigie && sudo docker compose pull && sudo docker compose up -d`.
+
+> Si le téléchargement de l'image échoue avec `unauthorized` ou `denied`, rendez le paquet public : sur GitHub, ouvrez votre profil → **Packages** → **vigie** → **Package settings** → **Change visibility** → **Public**.
+
+<details><summary>Ancienne méthode : compiler sur le Zima</summary>
+
+Copiez tout le dépôt dans `/DATA/AppData/vigie`, puis lancez `sudo docker compose -f docker-compose.local.yml up -d --build`.
+</details>
 
 ## 2. Alertes Telegram (même téléphone verrouillé)
 
@@ -47,7 +53,7 @@ Sur le site, ouvrez **⚙ Réglages**, puis **Alertes Telegram**, et suivez les 
 
 ## 4. VigieBar sur Windows
 
-1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger VigieBar.exe**.
+1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger VigieBar.exe**. Vous le trouvez aussi dans les [Releases GitHub](https://github.com/Cedwik/Vigie/releases/latest).
 2. Lancez-le. Au premier démarrage, la fenêtre **Connexion** s'ouvre : indiquez l'adresse du serveur (`http://ADRESSE-DU-ZIMA:8420`) et votre code.
 3. Utilisation :
    - **Bandeau** : glissez-le pour le déplacer. Un double-clic ou un clic droit ouvre les alarmes et les réglages.
@@ -64,6 +70,25 @@ Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », ca
 - **Menu d'un symbole** : bouton ⋯, clic droit ou appui long sur téléphone. Vous y trouvez favori, drapeau de couleur, groupe, création d'alarme et suppression.
 - **Favoris ★** : ils apparaissent dans la barre de raccourcis sous l'en-tête, et dans le bandeau VigieBar si vous n'y avez pas choisi d'autres symboles.
 - **Unités de temps** : 1m, 5m, 15m, 30m, 1H, 2H, 4H, 1J, 1S, 1M (mois), 3M (trimestre).
+
+## Graphiques et analyse
+
+- **Indicateurs (ƒx)** : 3 moyennes mobiles (SMA ou EMA, période et couleur réglables), bandes de Bollinger, volume, RSI et MACD dans des panneaux séparés.
+- **Disposition (⊞)** : 1, 2, 3 ou 4 graphiques à la fois. Cliquez sur le nom d'un petit graphique pour changer de symbole, et sur ⤢ pour l'afficher dans le grand graphique.
+- **Notes (📝)** : un bloc-notes pour chaque symbole, enregistré automatiquement. L'icône devient dorée quand le symbole a une note.
+- **Tri de la liste (⇅)** : par variation, par nom ou par prix. Le tri s'applique dans chaque groupe.
+
+## Portefeuille
+
+Dans l'onglet **Portefeuille** (« Portef. » sur téléphone), ajoutez ce que vous détenez : symbole, quantité et, si vous le souhaitez, votre prix moyen d'achat.
+Vous voyez alors la valeur de chaque position, la valeur totale en euros (les dollars sont convertis au cours EUR/USD), la répartition, et vos gains ou pertes.
+
+## Alarmes
+
+- **Prix cible** : l'alarme sonne quand le prix franchit un niveau.
+- **Variation %** : l'alarme sonne quand le symbole bouge de X % ou plus. C'est mesuré sur 24 h pour les cryptos et sur la journée pour les actions, à la hausse, à la baisse ou dans les deux sens.
+
+Les alertes arrivent sur Telegram, sur le site et dans VigieBar.
 
 ## Raccourcis du site (ordinateur)
 
