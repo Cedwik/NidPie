@@ -178,7 +178,6 @@ async function loadSymbol(symbol, tf = S.tf) {
     S.drawings = Array.isArray(dr) ? dr : [];
     $('#symName').textContent = shortSym(symbol);
     $('#symLogo').innerHTML = logoHtml(symbol, 'sm');
-    document.title = `${shortSym(symbol)} · Vigie`;
     rebuildTimeline();
     updateHeaderQuote(); buildIndicators(); renderAlarmLines(); scheduleDraw(); loadNote();
     loadCompare();
@@ -800,6 +799,25 @@ function updateHeaderQuote() {
   $('#symPrice').textContent = price != null ? fmt(price, S.prec) + ' ' + curSym(q?.currency || S.currency) : '';
   $('#symChg').textContent = q ? fmtPct(q.change_pct) : '';
   $('#symChg').className = q ? (q.change_pct >= 0 ? 'up' : 'down') : '';
+  updateTitle();
+}
+// titre de l'onglet : suit la page affichée (graphique : symbole, prix et variation, comme TradingView)
+const PAGE_TITLE = { market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda' };
+const VIEW_TITLE = { watch: 'Liste de suivi', alarms: 'Alarmes', port: 'Portefeuille', notes: 'Notes', agenda: 'Agenda' };
+function updateTitle() {
+  let name;
+  if (!$('#home').hidden) name = t(S.homePage ? PAGE_TITLE[S.homePage] : "Vue d'ensemble");
+  else {
+    const v = mobile() && (document.body.className.match(/view-(watch|alarms|port|notes|agenda)/) || [])[1];
+    if (v) name = t(VIEW_TITLE[v]);
+    else if (S.symbol) {
+      const q = S.quotes[S.symbol], last = S.bars?.[S.bars.length - 1];
+      const price = q ? q.price : last?.close;
+      name = [shortSym(S.symbol), price != null ? fmt(price, S.prec) : '', q ? fmtPct(q.change_pct) : ''].filter(Boolean).join(' ');
+    }
+  }
+  const title = name ? name + ' · Vigie' : 'Vigie';
+  if (document.title !== title) document.title = title;
 }
 
 // ============================================================ recherche
@@ -1662,6 +1680,7 @@ function saveRoute() {
   if (!$('#home').hidden) h = 'accueil' + (S.homePage ? '/' + PAGE_SLUG[S.homePage] + (S.homePage === 'market' && S.marketFilter !== 'all' ? '-' + S.marketFilter : '') : '');
   else { const v = (document.body.className.match(/view-(watch|alarms|port|notes|agenda)/) || [])[1]; if (v && mobile()) h = 'vue/' + v; }
   try { history.replaceState(null, '', location.pathname + (h ? '#' + h : '')); } catch {}
+  updateTitle();
 }
 function restoreRoute() {
   const h = decodeURIComponent(location.hash.slice(1));
