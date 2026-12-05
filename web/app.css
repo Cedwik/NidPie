@@ -70,7 +70,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-siz
 .login-card h1 { margin: 0; letter-spacing: 1px; }
 .login-card p { margin: 0; }
 .logo-big img { width: 76px; height: 76px; border-radius: 18px; }
-.login-card input { text-align: center; font-size: 22px; letter-spacing: 6px; }
+.login-card input { text-align: center; font-size: 20px; letter-spacing: 2px; }
 
 /* ---------- Structure ---------- */
 #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
