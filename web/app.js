@@ -1688,15 +1688,21 @@ function sparkSvg(vals) {
   const pts = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - 2 - (v - mn) / ((mx - mn) || 1) * (h - 4)).toFixed(1)}`).join(' ');
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--${vals[vals.length - 1] >= vals[0] ? 'up' : 'down'})" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
 }
-function homeFavs() { const f = S.watch.filter((w) => w.fav); return (f.length ? f : S.watch).slice(0, 8); }
+function homeFavs() { const f = S.watch.filter((w) => w.fav); return byOrder(f.length ? f : S.watch, 'fav', (w) => w.symbol).slice(0, 8); }
+// ordre des bulles de l'accueil choisi par l'utilisateur (gardé sur cet appareil) ; les nouvelles arrivent à la fin
+function byOrder(list, zone, key) {
+  const ord = store.get('home_order_' + zone, []);
+  const pos = (x) => { const i = ord.indexOf(key(x)); return i < 0 ? 1e6 : i; };
+  return list.map((x, i) => [x, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map((a) => a[0]);
+}
 S.homePage = null;
 function renderHome() {
-  if ($('#home').hidden) return;
+  if ($('#home').hidden || S.homeDrag) return;   // pas de rafraîchissement pendant qu'on déplace une bulle
   if (S.homePage) return renderDetail();
   const pc = (q) => (q ? `<span class="${q.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(q.change_pct)}</span>` : '');
   const cards = homeFavs().map((w) => {
     const q = S.quotes[w.symbol];
-    return `<button class="h-card" data-sym="${esc(w.symbol)}">
+    return `<button class="h-card" data-sym="${esc(w.symbol)}" data-hkey="${esc(w.symbol)}">
       <div class="w-sym">${logoHtml(w.symbol, 'sm')} ${esc(shortSym(w.symbol))}</div><span></span>
       <div class="hp">${q ? fmtShort(q.price) + ' ' + esc(curSym(q.currency)) : '…'}</div><div class="hc">${pc(q)}</div>
       ${sparkSvg(sparks[w.symbol]?.vals)}
@@ -1715,19 +1721,78 @@ function renderHome() {
   $('#home').innerHTML = `<div class="h-wrap">
     <div class="h-head"><div><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div><button class="btn" data-hact="chart">📈 ${esc(t('Graphique'))} ›</button></div>
     <div class="h-sec">${esc(t(S.watch.some((w) => w.fav) ? 'Favoris' : 'Liste de suivi'))}</div>
-    <div class="h-cards">${cards || none('Votre liste est vide.')}</div>
+    <div class="h-cards" data-zone="fav">${cards || none('Votre liste est vide.')}</div>
     ${week.length ? `<div class="h-sec">${esc(t('Cette semaine'))}</div><div class="h-week">${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
     <div class="h-sec">${esc(t("Aujourd'hui"))}</div>
-    <div class="h-grid">
-      <div class="h-box" data-page="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>
-      <div class="h-box" data-page="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>
-      <div class="h-box" data-page="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${portDay().eur >= 0 ? '+' : ''}${fmt(portDay().eur, 2)} € ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>
-      <div class="h-box" data-page="alarms"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-page="alarms">${esc(t('Détails'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>
-      <div class="h-box" data-page="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>
+    <div class="h-grid" data-zone="today">${byOrder([
+        ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>`],
+        ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>`],
+        ['port', `<div class="h-box" data-page="port" data-hkey="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${portDay().eur >= 0 ? '+' : ''}${fmt(portDay().eur, 2)} € ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>`],
+        ['alarms', `<div class="h-box" data-page="alarms" data-hkey="alarms"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-page="alarms">${esc(t('Détails'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>`],
+        ['agenda', `<div class="h-box" data-page="agenda" data-hkey="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>`]
+      ], 'today', (x) => x[0]).map((x) => x[1]).join('')}
     </div>
     <div class="h-sec">${esc(t('Actualité'))}</div>
     <div id="newsBox">${newsHtml()}</div></div>`;
 }
+// ---------- déplacer les bulles de l'accueil : souris = cliquer-glisser ; doigt = appui long puis glisser
+(() => {
+  let cand = null, drag = null, noClick = false;
+  const zoneOf = (el) => el.closest('[data-zone]');
+  $('#home').addEventListener('pointerdown', (e) => {
+    if (e.button || S.homePage) return;
+    const el = e.target.closest('[data-hkey]'); if (!el || !zoneOf(el)) return;
+    cand = { el, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType !== 'mouse' };
+    if (cand.touch) cand.timer = setTimeout(() => start(e.clientX, e.clientY), 420);
+  });
+  function start(x, y) {
+    if (!cand) return;
+    const el = cand.el, r = el.getBoundingClientRect();
+    drag = { el, zone: zoneOf(el), dx: x - r.left, dy: y - r.top, ph: document.createElement('div') };
+    drag.ph.className = 'h-ph'; drag.ph.style.height = r.height + 'px';
+    el.after(drag.ph);
+    Object.assign(el.style, { width: r.width + 'px', height: r.height + 'px', left: r.left + 'px', top: r.top + 'px' });
+    el.classList.add('h-lift'); document.body.classList.add('h-dragging');
+    S.homeDrag = true; navigator.vibrate?.(12);
+  }
+  function move(x, y) {
+    const { el, zone, ph } = drag;
+    el.style.left = x - drag.dx + 'px'; el.style.top = y - drag.dy + 'px';
+    el.style.pointerEvents = 'none';
+    const over = document.elementFromPoint(x, y)?.closest('[data-hkey]');
+    el.style.pointerEvents = '';
+    if (!over || over === el || zoneOf(over) !== zone) return;
+    const r = over.getBoundingClientRect();
+    const after = zone.dataset.zone === 'fav' || r.width > r.height ? x > r.left + r.width / 2 : y > r.top + r.height / 2;
+    if (after) over.after(ph); else over.before(ph);
+  }
+  function end(save) {
+    clearTimeout(cand?.timer);
+    if (drag) {
+      const { el, zone, ph } = drag;
+      ph.replaceWith(el); el.classList.remove('h-lift'); el.removeAttribute('style'); document.body.classList.remove('h-dragging');
+      if (save) store.set('home_order_' + zone.dataset.zone, [...zone.querySelectorAll(':scope > [data-hkey]')].map((x) => x.dataset.hkey));
+      noClick = true; setTimeout(() => { noClick = false; }, 50);
+      drag = null; S.homeDrag = false; renderHome();
+    }
+    cand = null;
+  }
+  document.addEventListener('pointermove', (e) => {
+    if (!cand || e.pointerId !== cand.id) return;
+    const far = Math.hypot(e.clientX - cand.x, e.clientY - cand.y);
+    if (!drag) {
+      if (cand.touch) { if (far > 10) end(false); return; }   // le doigt a bougé avant l'appui long : c'est un défilement
+      if (far > 6) start(cand.x, cand.y); else return;
+    }
+    e.preventDefault(); move(e.clientX, e.clientY);
+  });
+  document.addEventListener('pointerup', () => end(true));
+  document.addEventListener('pointercancel', () => end(!!drag));
+  document.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });   // bloque le défilement pendant le déplacement
+  document.addEventListener('contextmenu', (e) => { if (drag || cand?.touch) e.preventDefault(); });
+  $('#home').addEventListener('click', (e) => { if (noClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag) end(false); });
+})();
 // ---------------------------------------------------------- pages détaillées de l'accueil
 function portDay() {
   let eur = 0, n = 0;
