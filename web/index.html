@@ -227,7 +227,7 @@
       <ul id="wList" class="op-list"></ul>
       <div id="wForm" class="op-form" hidden>
         <div class="op-grid">
-          <label>Réseau<select id="wChain"><option value="btc">Bitcoin</option><option value="eth">Ethereum</option><option value="bsc">BNB Smart Chain</option><option value="sol">Solana</option><option value="tao">Bittensor (TAO)</option></select></label>
+          <label>Réseau<select id="wChain"><option value="btc">Bitcoin</option><option value="eth">Ethereum</option><option value="bsc">BNB Smart Chain</option><option value="sol">Solana</option><option value="polygon">Polygon</option><option value="arbitrum">Arbitrum</option><option value="base">Base</option><option value="optimism">Optimism</option><option value="avax">Avalanche (C-Chain)</option><option value="ltc">Litecoin</option><option value="doge">Dogecoin</option><option value="xrp">XRP</option><option value="tron">Tron</option><option value="atom">Cosmos (ATOM)</option><option value="ada">Cardano</option><option value="xlm">Stellar</option><option value="ton">TON</option><option value="sui">Sui</option><option value="aptos">Aptos</option><option value="near">NEAR</option><option value="tao">Bittensor (TAO)</option></select></label>
           <label>Jeton<select id="wAsset"></select></label>
         </div>
         <label class="w-addr">Adresse publique<input id="wAddr" autocomplete="off" spellcheck="false" placeholder="bc1q… / 0x… / zpub…"></label>
@@ -247,7 +247,7 @@
   <form id="exForm">
     <div class="dlg-title">Explorer une adresse</div>
     <p class="small dim">Collez une adresse publique (ou la clé xpub / zpub d'un compte Bitcoin). NidPie montre tout ce qu'il y trouve : monnaie du réseau, jetons, staking. Lecture seule : rien n'est enregistré tant que vous ne cliquez pas sur « Suivre ».</p>
-    <div class="ex-row"><input id="exAddr" autocomplete="off" spellcheck="false" placeholder="0x… / bc1q… / zpub… / adresse Solana / 5… (TAO)"><button class="btn primary" type="submit" id="exGo">Lire</button></div>
+    <div class="ex-row"><input id="exAddr" autocomplete="off" spellcheck="false" placeholder="Bitcoin, Ethereum et compatibles, Solana, XRP, Cardano, Tron, NEAR…"><button class="btn primary" type="submit" id="exGo">Lire</button></div>
     <div id="exTao" hidden><label class="w-addr">Clé Taostats (gratuite sur taostats.io/pro)<input id="exTaoKey" autocomplete="off" spellcheck="false"></label></div>
     <div class="err small" id="exErr"></div>
     <div id="exRes" hidden>

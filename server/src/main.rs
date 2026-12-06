@@ -601,9 +601,7 @@ struct ExploreQ {
 async fn wallet_explore(State(st): State<AppState>, Extension(me): Extension<Me>, Json(q): Json<ExploreQ>) -> ApiResult {
     let key = me.store.data.read().await.taostats_key.clone();
     let a = q.address.trim();
-    let chains: Vec<&str> = ["btc", "eth", "bsc", "sol", "tao"].into_iter().filter(|c| wallets::valid_address(c, a)).collect();
-    // une adresse Solana ou Bittensor passe aussi le contrôle large du Bitcoin : le format précis l'emporte
-    let chains: Vec<&str> = if chains.contains(&"sol") { vec!["sol"] } else if chains.contains(&"tao") { vec!["tao"] } else { chains };
+    let chains = wallets::detect(a);
     if chains.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "adresse non reconnue"));
     }

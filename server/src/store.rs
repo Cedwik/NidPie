@@ -77,7 +77,7 @@ pub struct Position {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Wallet {
     pub id: String,
-    /// "btc", "eth", "bsc", "sol", "tao"
+    /// "btc", "eth", "bsc", "sol", "tao", "near"
     pub chain: String,
     /// adresse publique, ou clé publique étendue (xpub/ypub/zpub) pour Bitcoin
     pub address: String,

@@ -52,6 +52,37 @@ pub const ASSETS: &[(&str, &str, &str, u32, &str)] = &[
     ("sol", "BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", 5, "Bonk"),
     ("sol", "WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", 6, "dogwifhat"),
     ("tao", "native", "", 9, "TAO (Bittensor, libre + staké)"),
+    ("polygon", "native", "", 18, "POL (Polygon)"),
+    ("polygon", "USDC", "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", 6, "USDC (Polygon)"),
+    ("polygon", "USDT", "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", 6, "USDT (Polygon)"),
+    ("arbitrum", "native", "", 18, "ETH (Arbitrum)"),
+    ("arbitrum", "ARB", "0x912CE59144191C1204E64559FE8253a0e49E6548", 18, "Arbitrum (ARB)"),
+    ("arbitrum", "USDC", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", 6, "USDC (Arbitrum)"),
+    ("arbitrum", "USDT", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", 6, "USDT (Arbitrum)"),
+    ("base", "native", "", 18, "ETH (Base)"),
+    ("base", "USDC", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 6, "USDC (Base)"),
+    ("base", "CBBTC", "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf", 8, "cbBTC (Base)"),
+    ("optimism", "native", "", 18, "ETH (Optimism)"),
+    ("optimism", "OP", "0x4200000000000000000000000000000000000042", 18, "Optimism (OP)"),
+    ("optimism", "USDC", "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", 6, "USDC (Optimism)"),
+    ("avax", "native", "", 18, "AVAX (Avalanche)"),
+    ("avax", "USDC", "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", 6, "USDC (Avalanche)"),
+    ("avax", "USDT", "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7", 6, "USDT (Avalanche)"),
+    ("ltc", "native", "", 8, "Litecoin"),
+    ("doge", "native", "", 8, "Dogecoin"),
+    ("xrp", "native", "", 6, "XRP"),
+    ("tron", "native", "", 6, "TRX (Tron)"),
+    ("tron", "USDT", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", 6, "USDT (Tron)"),
+    ("atom", "native", "", 6, "ATOM (Cosmos)"),
+    ("atom", "staked", "", 6, "ATOM stakés"),
+    ("ada", "native", "", 6, "Cardano (ADA, récompenses comprises)"),
+    ("xlm", "native", "", 7, "Stellar (XLM)"),
+    ("ton", "native", "", 9, "Toncoin"),
+    ("sui", "native", "", 9, "Sui"),
+    ("sui", "staked", "", 9, "SUI stakés"),
+    ("aptos", "native", "", 8, "Aptos (APT)"),
+    ("near", "native", "", 24, "NEAR"),
+    ("near", "staked", "", 24, "NEAR stakés (chez les validateurs)"),
 ];
 
 /// Ticker du cours correspondant (BTC, ETH, STETH…).
@@ -62,6 +93,20 @@ pub fn ticker(chain: &str, asset: &str) -> String {
         ("bsc", "native") => "BNB".into(),
         ("sol", "native" | "staked") => "SOL".into(),
         ("tao", _) => "TAO".into(),
+        ("near", _) => "NEAR".into(),
+        ("polygon", "native") => "POL".into(),
+        ("arbitrum" | "base" | "optimism", "native") => "ETH".into(),
+        ("avax", "native") => "AVAX".into(),
+        ("ltc", _) => "LTC".into(),
+        ("doge", _) => "DOGE".into(),
+        ("xrp", _) => "XRP".into(),
+        ("tron", "native") => "TRX".into(),
+        ("atom", _) => "ATOM".into(),
+        ("ada", _) => "ADA".into(),
+        ("xlm", _) => "XLM".into(),
+        ("ton", _) => "TON".into(),
+        ("sui", _) => "SUI".into(),
+        ("aptos", _) => "APT".into(),
         _ => asset.to_string(),
     }
 }
@@ -70,20 +115,71 @@ pub fn asset(chain: &str, asset: &str) -> Option<&'static (&'static str, &'stati
     ASSETS.iter().find(|a| a.0 == chain && a.1 == asset)
 }
 
-const ETH_RPC: &str = "https://ethereum-rpc.publicnode.com";
-const BSC_RPC: &str = "https://bsc-rpc.publicnode.com";
+/// Réseaux compatibles Ethereum : même format d'adresse 0x, nœud public PublicNode.
+pub const EVM: &[(&str, &str)] = &[
+    ("eth", "https://ethereum-rpc.publicnode.com"),
+    ("bsc", "https://bsc-rpc.publicnode.com"),
+    ("polygon", "https://polygon-bor-rpc.publicnode.com"),
+    ("arbitrum", "https://arbitrum-one-rpc.publicnode.com"),
+    ("base", "https://base-rpc.publicnode.com"),
+    ("optimism", "https://optimism-rpc.publicnode.com"),
+    ("avax", "https://avalanche-c-chain-rpc.publicnode.com"),
+];
+fn evm_rpc(chain: &str) -> Option<&'static str> {
+    EVM.iter().find(|e| e.0 == chain).map(|e| e.1)
+}
+pub fn is_evm(chain: &str) -> bool {
+    evm_rpc(chain).is_some()
+}
 const SOL_RPC: &str = "https://api.mainnet-beta.solana.com";
 const SPL_TOKEN: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const STAKE_PROGRAM: &str = "Stake11111111111111111111111111111111111111";
 
 /// Vérifie la forme de l'adresse avant toute requête (jamais d'adresse arbitraire dans une URL).
+fn b58_len(a: &str) -> Option<usize> {
+    bitcoin::base58::decode(a).ok().map(|b| b.len())
+}
+
+/// Réseaux possibles pour une adresse collée (une adresse 0x vaut pour tous les réseaux compatibles Ethereum).
+pub fn detect(a: &str) -> Vec<&'static str> {
+    let a = a.trim();
+    if valid_address("eth", a) {
+        return EVM.iter().map(|e| e.0).collect();
+    }
+    for c in ["near", "sui", "ltc", "doge", "tron", "xrp", "atom", "ada", "xlm", "tao", "btc", "sol", "ton"] {
+        if valid_address(c, a) {
+            return if c == "sui" { vec!["sui", "aptos"] } else { vec![c] };
+        }
+    }
+    Vec::new()
+}
+
 pub fn valid_address(chain: &str, a: &str) -> bool {
     let a = a.trim();
     match chain {
-        "btc" => (a.len() >= 26 && a.len() <= 120) && !a.starts_with("0x") && a.chars().all(|c| c.is_ascii_alphanumeric()),
-        "eth" | "bsc" => a.len() == 42 && a.starts_with("0x") && a[2..].chars().all(|c| c.is_ascii_hexdigit()),
+        "btc" => {
+            let l = a.to_lowercase();
+            (l.starts_with("bc1") && (14..=74).contains(&a.len()) && a.chars().all(|c| c.is_ascii_alphanumeric()))
+                || ((a.starts_with('1') || a.starts_with('3')) && b58_len(a) == Some(25))
+                || ((a.starts_with("xpub") || a.starts_with("ypub") || a.starts_with("zpub")) && (100..=120).contains(&a.len()) && a.chars().all(|c| c.is_ascii_alphanumeric()))
+        }
+        c if is_evm(c) => a.len() == 42 && a.starts_with("0x") && a[2..].chars().all(|c| c.is_ascii_hexdigit()),
+        "sui" | "aptos" => a.len() == 66 && a.starts_with("0x") && a[2..].chars().all(|c| c.is_ascii_hexdigit()),
+        "ltc" => (a.starts_with("ltc1") && (40..=70).contains(&a.len()) && a.chars().all(|c| c.is_ascii_alphanumeric())) || (a.len() == 34 && (a.starts_with('L') || a.starts_with('M')) && b58_len(a) == Some(25)),
+        "doge" => a.len() == 34 && (a.starts_with('D') || a.starts_with('A') || a.starts_with('9')) && b58_len(a) == Some(25),
+        "xrp" => a.starts_with('r') && (25..=35).contains(&a.len()) && a.chars().all(|c| c.is_ascii_alphanumeric() && !"0OIl".contains(c)),
+        "tron" => a.len() == 34 && a.starts_with('T') && b58_len(a) == Some(25),
+        "atom" => a.starts_with("cosmos1") && (39..=70).contains(&a.len()) && a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
+        "ada" => (a.starts_with("addr1") || a.starts_with("stake1")) && (50..=120).contains(&a.len()) && a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
+        "xlm" => a.len() == 56 && a.starts_with('G') && a.chars().all(|c| c.is_ascii_uppercase() || ('2'..='7').contains(&c)),
+        "ton" => (a.len() == 48 && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')) || (a.starts_with("0:") && a.len() == 66 && a[2..].chars().all(|c| c.is_ascii_hexdigit())),
         "sol" => (32..=44).contains(&a.len()) && bitcoin::base58::decode(a).is_ok_and(|b| b.len() == 32),
         "tao" => (46..=50).contains(&a.len()) && a.starts_with('5') && bitcoin::base58::decode(a).is_ok(),
+        // NEAR : compte implicite (64 caractères hexadécimaux) ou nom de compte (alice.near)
+        "near" => {
+            (a.len() == 64 && a.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
+                || ((a.ends_with(".near") || a.ends_with(".tg")) && (2..=64).contains(&a.len()) && a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c)))
+        }
         _ => false,
     }
 }
@@ -103,8 +199,8 @@ pub async fn balance(http: &reqwest::Client, chain: &str, address: &str, asset_i
     let scale = 10f64.powi(dec as i32);
     match chain {
         "btc" => btc_balance(http, address).await.map(|sats| sats as f64 / scale),
-        "eth" | "bsc" => {
-            let rpc = if chain == "eth" { ETH_RPC } else { BSC_RPC };
+        c if is_evm(c) => {
+            let rpc = evm_rpc(c).unwrap_or_default();
             let raw = if contract.is_empty() {
                 evm_call(http, rpc, "eth_getBalance", json!([address, "latest"])).await?
             } else {
@@ -120,6 +216,89 @@ pub async fn balance(http: &reqwest::Client, chain: &str, address: &str, asset_i
             v["result"]["value"].as_u64().map(|l| l as f64 / scale).ok_or_else(|| "réponse inattendue du nœud Solana".into())
         }
         "tao" => tao_account(http, address, tao_key).await.map(|t| t.2),
+        "ltc" => {
+            let v = get_json(http, &format!("https://litecoinspace.org/api/address/{address}")).await?;
+            let f = |k: &str, x: &str| v[k][x].as_i64().unwrap_or(0);
+            let sats = f("chain_stats", "funded_txo_sum") - f("chain_stats", "spent_txo_sum") + f("mempool_stats", "funded_txo_sum") - f("mempool_stats", "spent_txo_sum");
+            Ok(sats as f64 / scale)
+        }
+        "doge" => {
+            let v = get_json(http, &format!("https://api.blockcypher.com/v1/doge/main/addrs/{address}/balance")).await?;
+            v["final_balance"].as_f64().map(|x| x / scale).ok_or_else(|| "réponse inattendue de BlockCypher".into())
+        }
+        "xrp" => {
+            let v = post_json(http, "https://xrplcluster.com/", json!({ "method": "account_info", "params": [{ "account": address, "ledger_index": "validated" }] })).await?;
+            if v["result"]["error"].as_str() == Some("actNotFound") {
+                return Ok(0.0);
+            }
+            v["result"]["account_data"]["Balance"].as_str().and_then(|x| x.parse::<f64>().ok()).map(|x| x / scale).ok_or_else(|| "réponse inattendue du nœud XRP".into())
+        }
+        "tron" => {
+            let v = get_json(http, &format!("https://api.trongrid.io/v1/accounts/{address}")).await?;
+            let acc = &v["data"][0];
+            if acc.is_null() {
+                return Ok(0.0);
+            }
+            if contract.is_empty() {
+                Ok(acc["balance"].as_f64().unwrap_or(0.0) / scale)
+            } else {
+                let raw = acc["trc20"].as_array().and_then(|l| l.iter().find_map(|m| m[contract].as_str().map(String::from))).unwrap_or_default();
+                Ok(raw.parse::<f64>().unwrap_or(0.0) / scale)
+            }
+        }
+        "atom" => {
+            const LCD: &str = "https://cosmos-rest.publicnode.com/cosmos";
+            if asset_id == "staked" {
+                let v = get_json(http, &format!("{LCD}/staking/v1beta1/delegations/{address}")).await?;
+                let sum: f64 = v["delegation_responses"].as_array().map(|l| l.iter().filter_map(|d| d["balance"]["amount"].as_str()?.parse::<f64>().ok()).sum()).unwrap_or(0.0);
+                Ok(sum / scale)
+            } else {
+                let v = get_json(http, &format!("{LCD}/bank/v1beta1/balances/{address}/by_denom?denom=uatom")).await?;
+                Ok(v["balance"]["amount"].as_str().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0) / scale)
+            }
+        }
+        "ada" => ada_balance(http, address).await,
+        "xlm" => {
+            let r = http.get(format!("https://horizon.stellar.org/accounts/{address}")).send().await.map_err(|_| "Stellar injoignable".to_string())?;
+            if r.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(0.0);
+            }
+            let v: Value = r.json().await.map_err(|_| "réponse illisible de Stellar".to_string())?;
+            let b = v["balances"].as_array().and_then(|l| l.iter().find(|b| b["asset_type"] == "native")).and_then(|b| b["balance"].as_str()?.parse::<f64>().ok());
+            Ok(b.unwrap_or(0.0))
+        }
+        "ton" => {
+            let v = get_json(http, &format!("https://toncenter.com/api/v2/getAddressBalance?address={address}")).await?;
+            let raw = v["result"].as_str().map(String::from).or_else(|| v["result"].as_i64().map(|x| x.to_string())).ok_or("réponse inattendue de Toncenter")?;
+            Ok(raw.parse::<f64>().unwrap_or(0.0) / scale)
+        }
+        "sui" => {
+            const SUI: &str = "https://fullnode.mainnet.sui.io";
+            if asset_id == "staked" {
+                let v = post_json(http, SUI, json!({ "jsonrpc": "2.0", "id": 1, "method": "suix_getStakes", "params": [address] })).await?;
+                let mut sum = 0.0;
+                for d in v["result"].as_array().into_iter().flatten() {
+                    for st in d["stakes"].as_array().into_iter().flatten() {
+                        let p = |k: &str| st[k].as_str().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+                        sum += p("principal") + p("estimatedReward");
+                    }
+                }
+                Ok(sum / scale)
+            } else {
+                let v = post_json(http, SUI, json!({ "jsonrpc": "2.0", "id": 1, "method": "suix_getBalance", "params": [address, "0x2::sui::SUI"] })).await?;
+                v["result"]["totalBalance"].as_str().and_then(|x| x.parse::<f64>().ok()).map(|x| x / scale).ok_or_else(|| "réponse inattendue du nœud Sui".into())
+            }
+        }
+        "aptos" => {
+            let r = http.get(format!("https://api.mainnet.aptoslabs.com/v1/accounts/{address}/balance/0x1::aptos_coin::AptosCoin")).send().await.map_err(|_| "Aptos injoignable".to_string())?;
+            if r.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(0.0);
+            }
+            let txt = r.text().await.map_err(|_| "réponse illisible d'Aptos".to_string())?;
+            Ok(txt.trim().trim_matches('"').parse::<f64>().map_err(|_| "réponse inattendue d'Aptos".to_string())? / scale)
+        }
+        "near" if asset_id == "staked" => near_staked(http, address).await,
+        "near" => near_liquid(http, address).await,
         _ => Err("réseau non pris en charge".into()),
     }
 }
@@ -186,6 +365,91 @@ async fn sol_staked(http: &reqwest::Client, address: &str) -> Result<f64, String
     Ok(list.iter().filter_map(|a| a["account"]["lamports"].as_u64()).sum::<u64>() as f64 / 1e9)
 }
 
+async fn get_json(http: &reqwest::Client, url: &str) -> Result<Value, String> {
+    let host = url.split('/').nth(2).unwrap_or("service").to_string();
+    let r = http.get(url).send().await.map_err(|_| format!("{host} injoignable"))?;
+    if !r.status().is_success() {
+        return Err(format!("{host} : erreur {}", r.status().as_u16()));
+    }
+    r.json().await.map_err(|_| format!("réponse illisible de {host}"))
+}
+
+/// Cardano : tout le compte (toutes les adresses + récompenses), via l'adresse de staking, par Koios.
+async fn ada_balance(http: &reqwest::Client, address: &str) -> Result<f64, String> {
+    const KOIOS: &str = "https://api.koios.rest/api/v1";
+    let stake = if address.starts_with("stake1") {
+        address.to_string()
+    } else {
+        let v = post_json(http, &format!("{KOIOS}/address_info"), json!({ "_addresses": [address] })).await?;
+        match v[0]["stake_address"].as_str() {
+            Some(s) => s.to_string(),
+            None => return Ok(v[0]["balance"].as_str().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0) / 1e6),
+        }
+    };
+    let v = post_json(http, &format!("{KOIOS}/account_info"), json!({ "_stake_addresses": [stake] })).await?;
+    Ok(v[0]["total_balance"].as_str().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0) / 1e6)
+}
+
+const NEAR_RPC: &[&str] = &["https://rpc.mainnet.fastnear.com", "https://rpc.mainnet.near.org"];
+
+/// Appel au nœud NEAR (deux nœuds publics, le second en secours).
+async fn near_rpc(http: &reqwest::Client, params: Value) -> Result<Value, String> {
+    let mut last = String::from("nœud NEAR injoignable");
+    for url in NEAR_RPC {
+        match post_json(http, url, json!({ "jsonrpc": "2.0", "id": 1, "method": "query", "params": params })).await {
+            Ok(v) if v.get("error").is_none() && v["result"].get("error").is_none() => return Ok(v["result"].clone()),
+            Ok(v) => {
+                let msg = v["error"]["cause"]["name"].as_str().or(v["result"]["error"].as_str()).unwrap_or("erreur").to_string();
+                if msg.contains("UNKNOWN_ACCOUNT") || msg.contains("does not exist") {
+                    return Err("compte NEAR inconnu (jamais utilisé)".into());
+                }
+                last = format!("nœud NEAR : {msg}");
+            }
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+fn yocto(s: &str) -> f64 {
+    s.trim_matches('"').parse::<f64>().unwrap_or(0.0) / 1e24
+}
+
+/// NEAR disponibles sur le compte (hors staking chez les validateurs).
+async fn near_liquid(http: &reqwest::Client, account: &str) -> Result<f64, String> {
+    let r = near_rpc(http, json!({ "request_type": "view_account", "finality": "final", "account_id": account })).await?;
+    let amount = r["amount"].as_str().ok_or("réponse inattendue du nœud NEAR")?;
+    Ok(yocto(amount) + r["locked"].as_str().map(yocto).unwrap_or(0.0))
+}
+
+/// NEAR délégués à des validateurs (Ledger Live, MyNearWallet…) : liste des pools via FastNear,
+/// puis le solde total (staké + en cours de retrait) demandé à chaque pool.
+async fn near_staked(http: &reqwest::Client, account: &str) -> Result<f64, String> {
+    let url = format!("https://api.fastnear.com/v1/account/{account}/staking");
+    let v: Value = http.get(&url).send().await.map_err(|_| "liste des validateurs injoignable".to_string())?.json().await.map_err(|_| "liste des validateurs illisible".to_string())?;
+    let pools: Vec<String> = v["pools"].as_array().map(|a| a.iter().filter_map(|p| p["pool_id"].as_str().or(p.as_str()).map(String::from)).collect()).unwrap_or_default();
+    let args = base64_std(json!({ "account_id": account }).to_string().as_bytes());
+    let mut total = 0.0;
+    for pool in pools.iter().take(20) {
+        let r = near_rpc(http, json!({ "request_type": "call_function", "finality": "final", "account_id": pool, "method_name": "get_account_total_balance", "args_base64": args })).await?;
+        let bytes: Vec<u8> = r["result"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as u8)).collect()).unwrap_or_default();
+        total += yocto(&String::from_utf8_lossy(&bytes));
+    }
+    Ok(total)
+}
+
+fn base64_std(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            out.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
 /// Ce qu'on trouve sur une adresse : une ligne par actif.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Found {
@@ -224,8 +488,8 @@ pub async fn explore(http: &reqwest::Client, chain: &str, address: &str, tao_key
     }
     match chain {
         "btc" => Ok(vec![found("btc", "native", "Bitcoin", balance(http, "btc", address, "native", "").await?, "")]),
-        "eth" | "bsc" => {
-            let rpc = if chain == "eth" { ETH_RPC } else { BSC_RPC };
+        c if is_evm(c) => {
+            let rpc = evm_rpc(c).unwrap_or_default();
             let list: Vec<_> = ASSETS.iter().filter(|a| a.0 == chain).collect();
             let addr = address.trim_start_matches("0x").to_lowercase();
             let reqs: Vec<Value> = list
@@ -265,7 +529,8 @@ pub async fn explore(http: &reqwest::Client, chain: &str, address: &str, tao_key
             let mut out = Vec::new();
             for (a, r) in list.iter().zip(raw) {
                 let Some(q) = r.and_then(|x| hex_to_f64(&x).ok()).map(|x| x / 10f64.powi(a.3 as i32)) else { continue };
-                if a.1 == "native" || q > 0.0 {
+                // sur les réseaux secondaires, une ligne à zéro n'apporte rien
+                if (a.1 == "native" && matches!(chain, "eth" | "bsc")) || q > 0.0 {
                     out.push(found(chain, a.1, a.4, q, ""));
                 }
             }
@@ -289,6 +554,27 @@ pub async fn explore(http: &reqwest::Client, chain: &str, address: &str, tao_key
                         out.push(found("sol", "", &format!("Jeton inconnu ({short})"), q, "jeton sans cours connu"));
                     }
                 }
+            }
+            Ok(out)
+        }
+        "ltc" | "doge" | "xrp" | "tron" | "atom" | "ada" | "xlm" | "ton" | "sui" | "aptos" => {
+            let mut out = Vec::new();
+            for a in ASSETS.iter().filter(|a| a.0 == chain) {
+                match balance(http, chain, address, a.1, "").await {
+                    Ok(q) if a.1 == "native" || q > 0.0 => out.push(found(chain, a.1, a.4, q, "")),
+                    Ok(_) => {}
+                    Err(e) if a.1 == "native" => return Err(e),
+                    Err(e) => out.push(found(chain, "", a.4, f64::NAN, &e)),
+                }
+            }
+            Ok(out)
+        }
+        "near" => {
+            let mut out = vec![found("near", "native", "NEAR", near_liquid(http, address).await?, "")];
+            match near_staked(http, address).await {
+                Ok(s) if s > 0.0 => out.push(found("near", "staked", "NEAR stakés", s, "")),
+                Ok(_) => {}
+                Err(e) => out.push(found("near", "", "NEAR stakés", f64::NAN, &e)),
             }
             Ok(out)
         }
@@ -441,6 +727,24 @@ mod tests {
         assert!(!valid_address("btc", "bc1q../../x"));
         assert!(!valid_address("btc", "0x00000000219ab540356cBB839Cbe05303d7705Fa"));
         assert_eq!(ticker("sol", "staked"), "SOL");
+        assert!(valid_address("near", "462a3aa773e6b6242dec43cf0ef183892d56be04d27ce514b41fa462f41b98c3"));
+        assert!(valid_address("near", "alice.near"));
+        assert_eq!(detect("462a3aa773e6b6242dec43cf0ef183892d56be04d27ce514b41fa462f41b98c3"), vec!["near"]);
+        assert_eq!(detect("0x00000000219ab540356cBB839Cbe05303d7705Fa").len(), EVM.len());
+        assert_eq!(detect("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"), vec!["btc"]);
+        assert_eq!(detect("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"), vec!["btc"]);
+        assert_eq!(detect("LM2WMpR1Rp6j3Sa59cMXMs1SPzj9eXpGc1"), vec!["ltc"]);
+        assert_eq!(detect("DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"), vec!["doge"]);
+        assert_eq!(detect("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"), vec!["tron"]);
+        assert_eq!(detect("rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"), vec!["xrp"]);
+        assert_eq!(detect("cosmos1hsk6jryyqjfhp5dhc55tc9jtckygx0eph6dd02"), vec!["atom"]);
+        assert_eq!(detect("GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"), vec!["xlm"]);
+        assert_eq!(detect("EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N"), vec!["ton"]);
+        assert_eq!(detect("0x0000000000000000000000000000000000000000000000000000000000000005"), vec!["sui", "aptos"]);
+        assert_eq!(detect("So11111111111111111111111111111111111111112"), vec!["sol"]);
+        assert_eq!(detect("5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"), vec!["tao"]);
+        assert!(!valid_address("near", "462A3AA773E6B6242DEC43CF0EF183892D56BE04D27CE514B41FA462F41B98C3"));
+        assert_eq!(base64_std(b"{\"a\":1}"), "eyJhIjoxfQ==");
         assert_eq!(ticker("eth", "STETH"), "STETH");
         assert!(valid_address("sol", "So11111111111111111111111111111111111111112"));
         assert!(!valid_address("sol", "abc"));

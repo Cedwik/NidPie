@@ -1725,18 +1725,32 @@ $('#opSave').addEventListener('click', () => {
 
 // ---------- adresses suivies (Ledger, lecture seule)
 let posWallets = [], wAssets = null;
-const CHAIN_NAME = { btc: 'Bitcoin', eth: 'Ethereum', bsc: 'BNB Smart Chain', sol: 'Solana', tao: 'Bittensor' };
+const CHAIN_NAME = { btc: 'Bitcoin', eth: 'Ethereum', bsc: 'BNB Smart Chain', sol: 'Solana', tao: 'Bittensor', near: 'NEAR',
+  polygon: 'Polygon', arbitrum: 'Arbitrum', base: 'Base', optimism: 'Optimism', avax: 'Avalanche', ltc: 'Litecoin', doge: 'Dogecoin', xrp: 'XRP Ledger',
+  tron: 'Tron', atom: 'Cosmos', ada: 'Cardano', xlm: 'Stellar', ton: 'TON', sui: 'Sui', aptos: 'Aptos' };
 const W_HINT = {
   btc: "Mieux qu'une adresse : la clé publique du compte (xpub ou zpub), qui couvre toutes ses adresses. Dans Ledger Live : le compte → ⋯ → Modifier le compte → Avancé.",
   eth: "L'adresse 0x… de votre compte Ethereum dans Ledger Live (Recevoir).",
   bsc: "L'adresse 0x… de votre compte BNB Smart Chain dans Ledger Live (Recevoir).",
   sol: "L'adresse de votre compte Solana dans Ledger Live (Recevoir). Les SOL stakés se suivent à part : jeton « SOL stakés ».",
+  polygon: "La même adresse 0x que sur Ethereum (Ledger Live → Recevoir).",
+  arbitrum: "La même adresse 0x que sur Ethereum.", base: "La même adresse 0x que sur Ethereum.", optimism: "La même adresse 0x que sur Ethereum.",
+  avax: "L'adresse 0x de la C-Chain d'Avalanche (la même que sur Ethereum dans Ledger Live).",
+  ltc: "Votre adresse Litecoin (ltc1…, L… ou M…). Une adresse à la fois.", doge: "Votre adresse Dogecoin (D…).",
+  xrp: "Votre adresse XRP (r…).", tron: "Votre adresse Tron (T…). Les USDT (TRC20) se suivent à part.",
+  atom: "Votre adresse Cosmos (cosmos1…). Les ATOM stakés se suivent à part.",
+  ada: "Une adresse Cardano (addr1…) ou de staking (stake1…) : tout le compte est compté, récompenses comprises.",
+  xlm: "Votre adresse Stellar (G…).", ton: "Votre adresse TON (EQ… ou UQ…).",
+  sui: "Votre adresse Sui (0x… de 66 caractères). Les SUI stakés se suivent à part.", aptos: "Votre adresse Aptos (0x… de 66 caractères).",
+  near: "L'adresse de votre compte NEAR (Ledger Live → Recevoir) : 64 caractères, ou un nom en .near. Les NEAR stakés se suivent à part : jeton « NEAR stakés ».",
   tao: "L'adresse 5… de votre portefeuille Bittensor. Libre et staké sont comptés. Il faut une clé gratuite Taostats.",
 };
 function wGuess(sym) {
   const b = shortSym(sym || '').toUpperCase();
   if (b.startsWith('BTC')) return ['btc', 'native']; if (b.startsWith('ETH')) return ['eth', 'native']; if (b.startsWith('BNB')) return ['bsc', 'native'];
-  if (b.startsWith('CAKE')) return ['bsc', 'CAKE']; if (b.startsWith('SOL')) return ['sol', 'native']; if (b.startsWith('TAO')) return ['tao', 'native'];
+  if (b.startsWith('CAKE')) return ['bsc', 'CAKE']; if (b.startsWith('SOL')) return ['sol', 'native']; if (b.startsWith('TAO')) return ['tao', 'native']; if (b.startsWith('NEAR')) return ['near', 'native'];
+  for (const [k, c] of [['POL', 'polygon'], ['MATIC', 'polygon'], ['AVAX', 'avax'], ['LTC', 'ltc'], ['DOGE', 'doge'], ['XRP', 'xrp'], ['TRX', 'tron'], ['ATOM', 'atom'], ['ADA', 'ada'], ['XLM', 'xlm'], ['TON', 'ton'], ['SUI', 'sui'], ['APT', 'aptos'], ['ARB', 'arbitrum'], ['OP', 'optimism']])
+    if (b.startsWith(k)) return [c, ['ARB', 'OP'].includes(k) ? k : 'native'];
   if (b.startsWith('USDC')) return ['eth', 'USDC']; if (b.startsWith('USDT')) return ['eth', 'USDT'];
   return ['btc', 'native'];
 }
