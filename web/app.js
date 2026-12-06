@@ -1099,9 +1099,21 @@ async function openSettings() {
   $('#srvUrl').textContent = location.origin;
   renderThemeUI();
   checkVersion();
+  setTab(store.get('set_tab', 'account'));
+  $('#privDefault').checked = !!S.privacy;
   settingsDlg.showModal();
   refreshTg(); renderAccount(); renderBackups();
 }
+// onglets des réglages (le dernier ouvert est retenu)
+function setTab(k) {
+  if (!document.querySelector(`.set-pane[data-pane="${k}"]`)) k = 'account';
+  $$('#setNav button').forEach((b) => { b.classList.toggle('active', b.dataset.st === k); b.setAttribute('aria-selected', b.dataset.st === k); });
+  $$('.set-pane').forEach((p) => { p.hidden = p.dataset.pane !== k; });
+  $('.set-body').scrollTop = 0;
+  store.set('set_tab', k);
+}
+$('#setNav').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) setTab(b.dataset.st); });
+$('#privDefault').addEventListener('change', (e) => { if (!!S.privacy !== e.target.checked) $('#privBtn').click(); });
 async function refreshTg() {
   try {
     const t = await api('/telegram');
@@ -1182,8 +1194,11 @@ async function renderAccount() {
       <input id="accNew" type="password" autocomplete="new-password" maxlength="200" placeholder="${esc(t(a.has_password ? 'Nouveau mot de passe' : 'Mot de passe (8 caractères ou plus)'))}">
       <button class="btn" type="submit">${esc(t(a.owner && !a.user ? 'Créer mon identifiant' : 'Changer le mot de passe'))}</button>
     </form>
-    ${a.owner ? `<label class="chk"><input type="checkbox" id="accSignup" ${a.open_signup ? 'checked' : ''}> ${esc(t('Inscriptions ouvertes'))} <span class="small dim">(${esc(t('{0} comptes sur ce serveur', a.users))})</span></label>` : ''}
-    ${a.owner ? '' : `<button class="btn ghost danger" id="accDelete" type="button">${esc(t('Supprimer mon compte'))}</button>`}`;
+`;
+  $('#accDeleteRow').hidden = a.owner;
+  $('#adminBox').innerHTML = a.owner ? `<h3>${esc(t('Serveur (propriétaire)'))}</h3>
+    <label class="chk"><input type="checkbox" id="accSignup" ${a.open_signup ? 'checked' : ''}> ${esc(t('Inscriptions ouvertes'))}</label>
+    <p class="small dim">${esc(t('{0} comptes sur ce serveur', a.users))}. ${esc(t("Fermez les inscriptions si personne d'autre ne doit créer de compte."))}</p>` : '';
   $('#avatarFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; pickAvatar(f); });
   $('#avatarDel')?.addEventListener('click', async () => { try { await api('/account/avatar', { method: 'DELETE' }); S.avatar = null; showAvatar(); renderAccount(); } catch (x) { toast('⚠ ' + esc(x.message)); } });
   $('#accPwForm').addEventListener('submit', async (e) => {
@@ -1192,11 +1207,11 @@ async function renderAccount() {
     try { await api('/account/password', { method: 'POST', body }); toast(t('Enregistré ✓')); renderAccount(); } catch (x) { toast('⚠ ' + esc(t(x.message))); }
   });
   $('#accSignup')?.addEventListener('change', async (e) => { try { await api('/account/settings', { method: 'PUT', body: { open_signup: e.target.checked } }); toast(t('Enregistré ✓')); } catch (x) { toast('⚠ ' + esc(x.message)); } });
-  $('#accDelete')?.addEventListener('click', async () => {
+  $('#accDelete').onclick = async () => {
     const pw = prompt(t('Pour supprimer définitivement votre compte et toutes ses données, entrez votre mot de passe :'));
     if (!pw) return;
     try { await api('/account', { method: 'DELETE', body: { password: pw } }); store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin(); } catch (x) { toast('⚠ ' + esc(t(x.message))); }
-  });
+  };
 }
 // ---------- sauvegardes
 $('#bkDownload').addEventListener('click', async () => {

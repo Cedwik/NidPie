@@ -216,68 +216,91 @@
 </dialog>
 
 <!-- Réglages -->
-<dialog id="settingsDlg" class="dlg">
+<dialog id="settingsDlg" class="dlg settings">
   <div class="dlg-head"><div class="dlg-title">Réglages</div><button class="btn ghost icon" data-close>✕</button></div>
-  <div class="dlg-body">
-    <h3>Apparence</h3>
-    <div class="seg theme-seg" id="themeSeg"><button data-mode="dark">Sombre</button><button data-mode="light">Clair</button><button data-mode="custom">Personnalisé</button></div>
-    <div id="themeCustom" hidden>
-      <div id="themeColors" class="theme-colors"></div>
-      <div class="row"><button class="btn" id="themeFromDark">Repartir du sombre</button><button class="btn" id="themeFromLight">Repartir du clair</button></div>
-    </div>
-    <p class="small dim">Le thème est enregistré sur cet appareil.</p>
+  <div class="set-wrap">
+    <nav class="set-nav" id="setNav" role="tablist">
+      <button data-st="account" role="tab"><span class="si">👤</span><span>Compte</span></button>
+      <button data-st="look" role="tab"><span class="si">🎨</span><span>Apparence</span></button>
+      <button data-st="alerts" role="tab"><span class="si">🔔</span><span>Alertes</span></button>
+      <button data-st="apps" role="tab"><span class="si">📱</span><span>Applis</span></button>
+      <button data-st="data" role="tab"><span class="si">🛟</span><span>Données</span></button>
+    </nav>
+    <div class="dlg-body set-body">
 
-    <h3>Langue</h3>
-    <select id="langSel"><option value="fr">Français</option><option value="en">English</option></select>
+    <section class="set-pane" data-pane="account">
+      <div id="accBox" class="acc-box"></div>
+      <h3>Cet appareil</h3>
+      <div class="row wrap"><button id="logoutBtn" class="btn">Se déconnecter de cet appareil</button></div>
+      <div class="danger-zone">
+        <div class="dz-title">Zone sensible</div>
+        <div class="dz-row"><div><b>Déconnecter tous mes appareils</b><p class="small dim">Téléphone, ordinateur, appli Windows : il faudra se reconnecter partout.</p></div><button id="logoutAllBtn" class="btn">Tout déconnecter</button></div>
+        <div class="dz-row" id="accDeleteRow" hidden><div><b>Supprimer mon compte</b><p class="small dim">Efface définitivement le compte et toutes ses données.</p></div><button class="btn danger" id="accDelete" type="button">Supprimer</button></div>
+      </div>
+    </section>
 
-    <h3>Alertes Telegram</h3>
-    <p id="tgStatus" class="status"></p>
-    <ol class="steps small">
-      <li>Dans Telegram, ouvrez <b>@BotFather</b>, envoyez <code>/newbot</code> et suivez les étapes. Il vous donne un <b>jeton</b>.</li>
-      <li>Collez le jeton ici puis enregistrez :
-        <div class="row"><input id="tgToken" placeholder="123456789:AA…" autocomplete="off"><button id="tgSave" class="btn">Enregistrer</button></div></li>
-      <li>Ouvrez votre nouveau bot dans Telegram et envoyez-lui <code>/start</code>, puis :
-        <div class="row"><button id="tgDetect" class="btn">Détecter ma conversation</button><button id="tgTest" class="btn">Envoyer un test</button></div></li>
-    </ol>
+    <section class="set-pane" data-pane="look" hidden>
+      <h3>Thème</h3>
+      <div class="seg theme-seg" id="themeSeg"><button data-mode="dark">Sombre</button><button data-mode="light">Clair</button><button data-mode="custom">Personnalisé</button></div>
+      <div id="themeCustom" hidden>
+        <div id="themeColors" class="theme-colors"></div>
+        <div class="row"><button class="btn" id="themeFromDark">Repartir du sombre</button><button class="btn" id="themeFromLight">Repartir du clair</button></div>
+      </div>
+      <p class="small dim">Le thème est enregistré sur cet appareil.</p>
+      <h3>Langue</h3>
+      <select id="langSel"><option value="fr">Français</option><option value="en">English</option></select>
+      <h3>Mode discret</h3>
+      <label class="chk"><input type="checkbox" id="privDefault"> Masquer mes montants sur cet appareil</label>
+      <p class="small dim">Même effet que le bouton en forme d'œil en haut de l'écran : montants et quantités floutés, prix et pourcentages visibles.</p>
+    </section>
 
-    <h3>Application Windows</h3>
-    <p class="small">Le bandeau de prix et l'icône près de l'horloge, reliés à ce serveur.</p>
-    <div class="row"><a class="btn primary" href="download/NidPieBar.exe" download>⬇ Télécharger NidPieBar.exe</a><a class="btn" href="https://github.com/Cedwik/Vigie/releases/latest" target="_blank" rel="noopener">Toutes les versions</a></div>
-    <p class="small dim">Au premier lancement, indiquez :<br>Adresse du serveur : <code id="srvUrl"></code><br>Code d'accès : celui que vous utilisez ici.</p>
+    <section class="set-pane" data-pane="alerts" hidden>
+      <h3>Alertes Telegram</h3>
+      <p class="small dim">Recevez vos alarmes de prix sur votre téléphone, même quand NidPie est fermé.</p>
+      <p id="tgStatus" class="status"></p>
+      <div class="tg-step"><span class="tg-n">1</span><div><b>Créer votre bot</b><p class="small">Dans Telegram, ouvrez <b>@BotFather</b>, envoyez <code>/newbot</code> et suivez les étapes. Il vous donne un <b>jeton</b>.</p></div></div>
+      <div class="tg-step"><span class="tg-n">2</span><div><b>Coller le jeton</b>
+        <div class="row"><input id="tgToken" placeholder="123456789:AA…" autocomplete="off"><button id="tgSave" class="btn">Enregistrer</button></div></div></div>
+      <div class="tg-step"><span class="tg-n">3</span><div><b>Relier votre conversation</b><p class="small">Ouvrez votre nouveau bot dans Telegram, envoyez-lui <code>/start</code>, puis :</p>
+        <div class="row wrap"><button id="tgDetect" class="btn">Détecter ma conversation</button><button id="tgTest" class="btn">Envoyer un test</button></div></div></div>
+    </section>
 
-    <h3>Application Android</h3>
-    <p class="small">L'appli NidPie avec son <b>widget</b> de favoris pour l'écran d'accueil, déjà connectée, qui choisit seule entre l'adresse de la maison et celle de l'extérieur.</p>
-    <div class="row"><a class="btn primary" href="download/NidPie.apk" download>⬇ Télécharger NidPie.apk</a></div>
-    <p class="small dim">Sur iPhone : ouvrez ce site dans Safari, puis « Ajouter à l'écran d'accueil ».</p>
+    <section class="set-pane" data-pane="apps" hidden>
+      <div class="app-cards">
+        <div class="app-card"><div class="ac-h">🪟 <b>Windows</b></div><p class="small">Le bandeau de prix et l'icône près de l'horloge, avec vos alarmes.</p>
+          <a class="btn primary" href="download/NidPieBar.exe" download>⬇ NidPieBar.exe</a></div>
+        <div class="app-card"><div class="ac-h">🤖 <b>Android</b></div><p class="small">L'appli avec son widget de favoris pour l'écran d'accueil.</p>
+          <a class="btn primary" href="download/NidPie.apk" download>⬇ NidPie.apk</a></div>
+        <div class="app-card"><div class="ac-h">🍎 <b>iPhone</b></div><p class="small">Ouvrez ce site dans Safari, puis « Partager » et « Sur l'écran d'accueil ».</p></div>
+      </div>
+      <h3>Pour se connecter</h3>
+      <p class="small">Adresse du serveur : <code id="srvUrl"></code></p>
+      <p class="small dim">Puis votre identifiant et votre mot de passe (ou le code d'accès du serveur pour le propriétaire).</p>
+      <p class="small"><a href="https://github.com/Cedwik/Vigie/releases/latest" target="_blank" rel="noopener">Toutes les versions des applis</a></p>
+    </section>
 
-    <h3>Version</h3>
-    <div class="ver-grid small">
-      <span class="dim">Installée</span><b id="verInst">?</b><span id="verInstDate" class="dim"></span>
-      <span class="dim">Dernière publiée</span><b id="verLatest">?</b><span id="verLatestDate" class="dim"></span>
-    </div>
-    <p id="verState" class="status" style="margin-top:8px"></p>
-    <p class="small dim">Mises à jour automatiques depuis <a href="https://github.com/Cedwik/Vigie" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/Cedwik/Vigie/commits/main" target="_blank" rel="noopener">voir les changements</a></p>
+    <section class="set-pane" data-pane="data" hidden>
+      <h3>Sauvegarde</h3>
+      <p class="small dim">Toutes les données de votre compte : liste, alarmes, portefeuille et achats, notes, plateformes, dessins. Le serveur en garde aussi une copie automatique chaque jour pendant 30 jours.</p>
+      <div class="row wrap">
+        <button id="bkDownload" class="btn">⬇ Télécharger une sauvegarde</button>
+        <label class="btn" for="bkFile">⬆ Restaurer un fichier</label>
+        <input type="file" id="bkFile" accept="application/json,.json" hidden>
+      </div>
+      <details class="bk-auto"><summary>Sauvegardes automatiques du serveur</summary><ul id="bkList" class="bk-list"></ul></details>
+      <div id="adminBox"></div>
+      <h3>Version</h3>
+      <div class="ver-grid small">
+        <span class="dim">Installée</span><b id="verInst">?</b><span id="verInstDate" class="dim"></span>
+        <span class="dim">Dernière publiée</span><b id="verLatest">?</b><span id="verLatestDate" class="dim"></span>
+      </div>
+      <p id="verState" class="status" style="margin-top:8px"></p>
+      <p class="small dim">Mises à jour automatiques depuis <a href="https://github.com/Cedwik/Vigie" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/Cedwik/Vigie/commits/main" target="_blank" rel="noopener">voir les changements</a></p>
+      <h3>Dépannage</h3>
+      <p class="small dim">Si une mise à jour ne s'affiche pas (ancien logo, bouton sans effet), rechargez tout le site :</p>
+      <div class="row"><button id="hardReload" class="btn">Recharger complètement</button></div>
+    </section>
 
-    <h3>Affichage</h3>
-    <p class="small dim">Si une mise à jour ne s'affiche pas (ancien logo, bouton sans effet), rechargez tout le site :</p>
-    <div class="row"><button id="hardReload" class="btn">Recharger complètement</button></div>
-
-    <h3>Mon compte</h3>
-    <div id="accBox" class="acc-box"></div>
-
-    <h3>Sauvegarde</h3>
-    <p class="small dim">Toutes les données de votre compte : liste, alarmes, portefeuille et achats, notes, plateformes, dessins. Le serveur en garde aussi une copie automatique chaque jour pendant 30 jours.</p>
-    <div class="row wrap">
-      <button id="bkDownload" class="btn">⬇ Télécharger une sauvegarde</button>
-      <label class="btn" for="bkFile">⬆ Restaurer un fichier</label>
-      <input type="file" id="bkFile" accept="application/json,.json" hidden>
-    </div>
-    <details class="bk-auto"><summary>Sauvegardes automatiques du serveur</summary><ul id="bkList" class="bk-list"></ul></details>
-
-    <h3>Session</h3>
-    <div class="row wrap">
-      <button id="logoutBtn" class="btn ghost">Se déconnecter de cet appareil</button>
-      <button id="logoutAllBtn" class="btn ghost">Déconnecter tous mes appareils</button>
     </div>
   </div>
 </dialog>
