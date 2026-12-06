@@ -889,7 +889,7 @@ function updateHeaderQuote() {
   updateTitle();
 }
 // titre de l'onglet : suit la page affichée (graphique : symbole, prix et variation, comme TradingView)
-const PAGE_TITLE = { market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda', plats: 'Mes plateformes' };
+const PAGE_TITLE = { market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda', plats: 'Mes plateformes', guide: "Guide d'utilisation" };
 const VIEW_TITLE = { watch: 'Liste de suivi', alarms: 'Alarmes', port: 'Portefeuille', notes: 'Notes', agenda: 'Agenda' };
 function updateTitle() {
   let name;
@@ -1143,7 +1143,10 @@ function setTab(k) {
   $('.set-body').scrollTop = 0;
   store.set('set_tab', k);
 }
-$('#setNav').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) setTab(b.dataset.st); });
+$('#setNav').addEventListener('click', (e) => {
+  if (e.target.closest('[data-guide]')) { settingsDlg.close(); showHome(true); openDetail('guide'); return; }
+  const b = e.target.closest('[data-st]'); if (b) setTab(b.dataset.st);
+});
 $('#dispCur').addEventListener('change', async (e) => {
   DISP = DISP_CURS[e.target.value] ? e.target.value : 'EUR';
   try { localStorage.setItem('vigie_disp_cur', JSON.stringify(DISP)); } catch {}
@@ -2169,7 +2172,7 @@ function newsHtml() {
 // ============================================================ accueil (vue d'ensemble)
 const sparks = {};   // symbole -> { at, vals }
 // page affichée gardée dans l'adresse : un rechargement revient au même endroit
-const PAGE_SLUG = { market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda', plats: 'plateformes' };
+const PAGE_SLUG = { market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda', plats: 'plateformes', guide: 'guide' };
 function saveRoute() {
   let h = '';
   if (!$('#home').hidden) h = 'accueil' + (S.homePage ? '/' + PAGE_SLUG[S.homePage] + (S.homePage === 'market' && S.marketFilter !== 'all' ? '-' + S.marketFilter : '') : '');
@@ -2259,7 +2262,7 @@ function renderHome() {
   const week = agendaEvents().filter((e) => e.t < Date.now() / 1000 + 7 * 86400);
   const none = (txt) => `<div class="h-empty">${esc(t(txt))}</div>`;
   $('#home').innerHTML = `<div class="h-wrap">
-    <div class="h-head"><div><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div><button class="btn" data-hact="chart">📈 ${esc(t('Graphique'))} ›</button></div>
+    <div class="h-head"><div><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div><div class="h-head-acts"><button class="btn" data-page="guide">📖 ${esc(t('Guide'))}</button><button class="btn" data-hact="chart">📈 ${esc(t('Graphique'))} ›</button></div></div>
     <div class="h-sec">${esc(t(S.watch.some((w) => w.fav) ? 'Favoris' : 'Liste de suivi'))}</div>
     <div class="h-cards" data-zone="fav">${cards || none('Votre liste est vide.')}</div>
     ${week.length ? `<div class="h-sec">${esc(t('Cette semaine'))}</div><div class="h-week">${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
@@ -2494,6 +2497,18 @@ function renderDetail() {
   }
 
   const PLAT_GUIDE = [["Le staking en bref", ["Staker, c'est immobiliser des cryptos pour aider un réseau à fonctionner, en échange de récompenses.", "Pour récupérer des cryptos stakées, il faut souvent une période de déblocage : de quelques jours à plusieurs semaines selon le réseau. Pendant ce temps, elles ne rapportent plus et ne peuvent pas être vendues.", "Sur une plateforme (Coinbase, Kraken…), la plateforme stake pour vous et garde une commission. Sur un Ledger, vous choisissez vous-même le validateur dans l'application officielle.", "Notez dans le mémo de la plateforme : quoi, combien, depuis quand, et comment l'arrêter."]], ["Avant chaque envoi", ["Le réseau doit être le même des deux côtés (par exemple Ethereum vers Ethereum). Un mauvais réseau peut faire perdre les fonds.", "Pour un premier envoi vers une nouvelle adresse, faites d'abord un petit envoi de test.", "Vérifiez les premiers et les derniers caractères de l'adresse après l'avoir collée.", "Certaines plateformes demandent un mémo ou un tag en plus de l'adresse : sans lui, les fonds peuvent ne pas arriver."]], ["Phrase de récupération", ["Ne la tapez jamais sur un site, un ordinateur ou un téléphone, et ne la prenez jamais en photo.", "Personne n'a de raison légitime de vous la demander : ni Ledger, ni une plateforme, ni un support technique.", "Ne l'écrivez pas non plus dans les mémos de NidPie : ils sont enregistrés sur votre serveur, pas sur papier."]], ["Garder une trace", ["Ajoutez chaque achat ou vente avec sa date, son prix et ses frais : NidPie en déduit votre quantité et votre prix moyen.", "Cet historique aide aussi à préparer ses obligations fiscales. Renseignez-vous auprès d'un conseiller ou du SPF Finances pour votre situation."]], ["À vérifier de temps en temps", ["Les récompenses de staking arrivent-elles toujours ?", "La plateforme a-t-elle changé ses conditions, ses frais ou la liste des cryptos proposées ?", "Le Ledger est-il à jour ? Faites les mises à jour uniquement depuis l'application officielle.", "Retirez les anciennes autorisations données à des applications ou des sites que vous n'utilisez plus."]]];
+  if (p === 'guide') {
+    if (document.getElementById('guidePage') && !S.guideFull) return;   // pas de réaffichage pendant la lecture
+    S.guideFull = false;
+    const G = (window.NIDPIE_GUIDE || {})[LANG === 'en' ? 'en' : 'fr'] || [];
+    wrap(detailHead(t("Guide d'utilisation"), esc(t('Tout ce que NidPie sait faire, rubrique par rubrique'))) + `<div id="guidePage">
+      <div class="g-top"><input id="guideSearch" type="search" placeholder="${esc(t('Chercher dans le guide : alarme, Ledger, colonnes…'))}" autocomplete="off">
+        <div class="g-toc">${G.map((g) => `<button data-gjump="${g.id}">${g.icon} ${esc(g.title)}</button>`).join('')}</div></div>
+      <div class="g-list">${G.map((g, i) => `<details class="g-sec" id="g-${g.id}" ${i === 0 ? 'open' : ''}><summary><span class="g-ic">${g.icon}</span>${esc(g.title)}</summary><div class="g-body">${g.body}</div></details>`).join('')}</div>
+      <p class="g-empty dim" hidden>${esc(t('Rien trouvé : essayez un autre mot.'))}</p>
+    </div>`);
+    return;
+  }
   if (p === 'plats') {
     const list = platSummary();
     const card = (g) => {
@@ -2690,6 +2705,23 @@ async function loadHomeData() {
   }));
   renderHome();
 }
+// guide : recherche et sommaire
+$('#home').addEventListener('input', (e) => {
+  if (e.target.id !== 'guideSearch') return;
+  const q = e.target.value.trim().toLowerCase();
+  let shown = 0;
+  $$('#guidePage .g-sec').forEach((d) => {
+    const hit = !q || d.textContent.toLowerCase().includes(q);
+    d.hidden = !hit; if (hit) shown++;
+    if (q) d.open = hit;
+  });
+  $('#guidePage .g-empty').hidden = shown > 0;
+});
+$('#home').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gjump]'); if (!b) return;
+  const d = document.getElementById('g-' + b.dataset.gjump); if (!d) return;
+  d.hidden = false; d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 // mémos et rappels des plateformes
 $('#home').addEventListener('input', (e) => {
   const m = e.target.closest('[data-pmemo]'); if (!m) return;

@@ -762,3 +762,27 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .land-foot { width: min(1080px, 100%); text-align: center; margin-top: 18px; }
 .land-foot a { color: var(--dim); }
 .brand .mark { border-radius: 8px; object-fit: cover; }
+
+/* guide d'utilisation */
+.h-head-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.g-top { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 4px 0 10px; }
+#guideSearch { width: 100%; font-size: 14px; padding: 10px 12px; }
+.g-toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.g-toc button { font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); cursor: pointer; }
+.g-toc button:hover { color: var(--text); border-color: var(--accent); }
+.g-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 28px; }
+.g-sec { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); scroll-margin-top: 120px; }
+.g-sec summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+.g-ic { width: 26px; text-align: center; }
+.g-body { padding: 0 18px 14px 52px; line-height: 1.6; font-size: 14px; }
+.g-body h4 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--accent); }
+.g-body ul, .g-body ol { margin: 6px 0; padding-left: 18px; }
+.g-body li { margin: 4px 0; }
+.g-body p { margin: 6px 0; }
+.g-body kbd { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--bg); }
+.g-body code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+.set-guide { margin-top: auto; }
+@media (max-width: 760px) { .g-body { padding: 0 14px 12px 16px; } .set-guide { margin-top: 0; } }
+.g-toc { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
+.g-toc button { flex: none; }
+@media (max-width: 760px) { .g-top { position: static; } .g-toc { flex-wrap: wrap; overflow: visible; } }

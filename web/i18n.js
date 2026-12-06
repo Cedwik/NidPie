@@ -308,6 +308,11 @@ const EN = {
   "Graphiques réalisés avec": "Charts made with",
   "Graphiques :": "Charts:",
   "Aucun conseil en investissement.": "No investment advice.",
+  "Guide": "Guide",
+  "Guide d'utilisation": "User guide",
+  "Tout ce que NidPie sait faire, rubrique par rubrique": "Everything NidPie can do, section by section",
+  "Chercher dans le guide : alarme, Ledger, colonnes…": "Search the guide: alert, Ledger, columns…",
+  "Rien trouvé : essayez un autre mot.": "Nothing found: try another word.",
   'Ma liste': 'My list', 'Tapez un nom ou un symbole': 'Type a name or a symbol', 'Choisissez un symbole dans la liste': 'Pick a symbol from the list',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
