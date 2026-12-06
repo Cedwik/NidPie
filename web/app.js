@@ -889,7 +889,7 @@ function updateHeaderQuote() {
   updateTitle();
 }
 // titre de l'onglet : suit la page affichée (graphique : symbole, prix et variation, comme TradingView)
-const PAGE_TITLE = { market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda', plats: 'Mes plateformes', guide: "Guide d'utilisation" };
+const PAGE_TITLE = { senti: 'Sentiment du marché', market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda', plats: 'Mes plateformes', guide: "Guide d'utilisation" };
 const VIEW_TITLE = { watch: 'Liste de suivi', alarms: 'Alarmes', port: 'Portefeuille', notes: 'Notes', agenda: 'Agenda' };
 function updateTitle() {
   let name;
@@ -1725,7 +1725,7 @@ $('#opSave').addEventListener('click', () => {
 
 // ---------- adresses suivies (Ledger, lecture seule)
 let posWallets = [], wAssets = null;
-const CHAIN_NAME = { btc: 'Bitcoin', eth: 'Ethereum', bsc: 'BNB Smart Chain', sol: 'Solana', tao: 'Bittensor', near: 'NEAR',
+const CHAIN_NAME = { btc: 'Bitcoin', eth: 'Ethereum', bsc: 'BNB Smart Chain', sol: 'Solana', tao: 'Bittensor', near: 'NEAR', dot: 'Polkadot',
   polygon: 'Polygon', arbitrum: 'Arbitrum', base: 'Base', optimism: 'Optimism', avax: 'Avalanche', ltc: 'Litecoin', doge: 'Dogecoin', xrp: 'XRP Ledger',
   tron: 'Tron', atom: 'Cosmos', ada: 'Cardano', xlm: 'Stellar', ton: 'TON', sui: 'Sui', aptos: 'Aptos' };
 const W_HINT = {
@@ -1742,6 +1742,7 @@ const W_HINT = {
   ada: "Une adresse Cardano (addr1…) ou de staking (stake1…) : tout le compte est compté, récompenses comprises.",
   xlm: "Votre adresse Stellar (G…).", ton: "Votre adresse TON (EQ… ou UQ…).",
   sui: "Votre adresse Sui (0x… de 66 caractères). Les SUI stakés se suivent à part.", aptos: "Votre adresse Aptos (0x… de 66 caractères).",
+  dot: "Votre adresse Polkadot (1…, Ledger Live → Recevoir). Les DOT stakés directement sont compris ; ceux placés dans un pool de nomination ne le sont pas.",
   near: "L'adresse de votre compte NEAR (Ledger Live → Recevoir) : 64 caractères, ou un nom en .near. Les NEAR stakés se suivent à part : jeton « NEAR stakés ».",
   tao: "L'adresse 5… de votre portefeuille Bittensor. Libre et staké sont comptés. Il faut une clé gratuite Taostats.",
 };
@@ -1749,7 +1750,7 @@ function wGuess(sym) {
   const b = shortSym(sym || '').toUpperCase();
   if (b.startsWith('BTC')) return ['btc', 'native']; if (b.startsWith('ETH')) return ['eth', 'native']; if (b.startsWith('BNB')) return ['bsc', 'native'];
   if (b.startsWith('CAKE')) return ['bsc', 'CAKE']; if (b.startsWith('SOL')) return ['sol', 'native']; if (b.startsWith('TAO')) return ['tao', 'native']; if (b.startsWith('NEAR')) return ['near', 'native'];
-  for (const [k, c] of [['POL', 'polygon'], ['MATIC', 'polygon'], ['AVAX', 'avax'], ['LTC', 'ltc'], ['DOGE', 'doge'], ['XRP', 'xrp'], ['TRX', 'tron'], ['ATOM', 'atom'], ['ADA', 'ada'], ['XLM', 'xlm'], ['TON', 'ton'], ['SUI', 'sui'], ['APT', 'aptos'], ['ARB', 'arbitrum'], ['OP', 'optimism']])
+  for (const [k, c] of [['DOT', 'dot'], ['POL', 'polygon'], ['MATIC', 'polygon'], ['AVAX', 'avax'], ['LTC', 'ltc'], ['DOGE', 'doge'], ['XRP', 'xrp'], ['TRX', 'tron'], ['ATOM', 'atom'], ['ADA', 'ada'], ['XLM', 'xlm'], ['TON', 'ton'], ['SUI', 'sui'], ['APT', 'aptos'], ['ARB', 'arbitrum'], ['OP', 'optimism']])
     if (b.startsWith(k)) return [c, ['ARB', 'OP'].includes(k) ? k : 'native'];
   if (b.startsWith('USDC')) return ['eth', 'USDC']; if (b.startsWith('USDT')) return ['eth', 'USDT'];
   return ['btc', 'native'];
@@ -2296,7 +2297,7 @@ function newsHtml() {
 // ============================================================ accueil (vue d'ensemble)
 const sparks = {};   // symbole -> { at, vals }
 // page affichée gardée dans l'adresse : un rechargement revient au même endroit
-const PAGE_SLUG = { market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda', plats: 'plateformes', guide: 'guide' };
+const PAGE_SLUG = { senti: 'sentiment', market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda', plats: 'plateformes', guide: 'guide' };
 function saveRoute() {
   let h = '';
   if (!$('#home').hidden) h = 'accueil' + (S.homePage ? '/' + PAGE_SLUG[S.homePage] + (S.homePage === 'market' && S.marketFilter !== 'all' ? '-' + S.marketFilter : '') : '');
@@ -2363,6 +2364,28 @@ function byOrder(list, zone, key) {
   return list.map((x, i) => [x, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map((a) => a[0]);
 }
 S.homePage = null;
+// ---------- sentiment : indice crypto « peur et avidité » (0 à 100)
+const SENTI = [[25, 'Peur extrême'], [45, 'Peur'], [56, 'Neutre'], [76, 'Avidité'], [101, 'Avidité extrême']];
+const sentiLabel = (v) => t(SENTI.find((s) => v < s[0])[1]);
+const sentiColor = (v) => `hsl(${Math.round(v * 1.2)} 72% 52%)`;   // rouge (peur) → jaune → vert (avidité)
+function gaugeSvg(v, w = 120) {   // demi-cercle dégradé, repère à la valeur, chiffre au centre
+  const r = 44, cx = 60, cy = 56, a = Math.PI * (1 - v / 100), x = cx + r * Math.cos(a), y = cy - r * Math.sin(a);
+  return `<svg class="gauge" viewBox="0 0 120 70" width="${w}" role="img" aria-label="${esc(t('Sentiment'))} ${v}/100 · ${esc(sentiLabel(v))}">
+    <defs><linearGradient id="gGrad" x1="0" x2="1"><stop offset="0" stop-color="hsl(0 72% 52%)"/><stop offset=".5" stop-color="hsl(55 80% 52%)"/><stop offset="1" stop-color="hsl(120 60% 45%)"/></linearGradient></defs>
+    <path d="M16 56 A44 44 0 0 1 104 56" fill="none" stroke="url(#gGrad)" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="var(--text)" stroke="var(--panel)" stroke-width="2.5"/>
+    <text x="60" y="58" text-anchor="middle" class="gauge-n">${v}</text></svg>`;
+}
+async function loadSentiment() {
+  try { S.senti = await api('/sentiment'); } catch { S.senti = S.senti || null; }
+  if (!$('#home').hidden) renderHome();
+}
+function sentiBox() {
+  const d = S.senti?.days; if (!d?.length) return `<div class="h-empty">${esc(t('Indice en chargement…'))}</div>`;
+  const v = d[0].v, y = d[1]?.v, w = d[7]?.v;
+  return `<div class="senti-box">${gaugeSvg(v)}<b style="color:${sentiColor(v)}">${esc(sentiLabel(v))}</b>
+    <span class="dim small">${y != null ? esc(t('hier {0}', y)) : ''}${w != null ? ' · ' + esc(t('il y a 7 j : {0}', w)) : ''}</span></div>`;
+}
 function renderHome() {
   if ($('#home').hidden || S.homeDrag) return;   // pas de rafraîchissement pendant qu'on déplace une bulle
   if (S.homePage) return renderDetail();
@@ -2392,6 +2415,7 @@ function renderHome() {
     ${week.length ? `<div class="h-sec">${esc(t('Cette semaine'))}</div><div class="h-week">${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
     <div class="h-sec">${esc(t("Aujourd'hui"))}</div>
     <div class="h-grid" data-zone="today">${byOrder([
+        ['senti', `<div class="h-box" data-page="senti" data-hkey="senti"><h3>${esc(t('Sentiment'))}<button data-page="senti">${esc(t('Détails'))} ›</button></h3>${sentiBox()}</div>`],
         ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>`],
         ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>`],
         ['port', `<div class="h-box" data-page="port" data-hkey="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${PV(money(total, 2))}</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${PV((portDay().eur >= 0 ? '+' : '') + money(portDay().eur, 2))} ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>`],
@@ -2621,6 +2645,30 @@ function renderDetail() {
   }
 
   const PLAT_GUIDE = [["Le staking en bref", ["Staker, c'est immobiliser des cryptos pour aider un réseau à fonctionner, en échange de récompenses.", "Pour récupérer des cryptos stakées, il faut souvent une période de déblocage : de quelques jours à plusieurs semaines selon le réseau. Pendant ce temps, elles ne rapportent plus et ne peuvent pas être vendues.", "Sur une plateforme (Coinbase, Kraken…), la plateforme stake pour vous et garde une commission. Sur un Ledger, vous choisissez vous-même le validateur dans l'application officielle.", "Notez dans le mémo de la plateforme : quoi, combien, depuis quand, et comment l'arrêter."]], ["Avant chaque envoi", ["Le réseau doit être le même des deux côtés (par exemple Ethereum vers Ethereum). Un mauvais réseau peut faire perdre les fonds.", "Pour un premier envoi vers une nouvelle adresse, faites d'abord un petit envoi de test.", "Vérifiez les premiers et les derniers caractères de l'adresse après l'avoir collée.", "Certaines plateformes demandent un mémo ou un tag en plus de l'adresse : sans lui, les fonds peuvent ne pas arriver."]], ["Phrase de récupération", ["Ne la tapez jamais sur un site, un ordinateur ou un téléphone, et ne la prenez jamais en photo.", "Personne n'a de raison légitime de vous la demander : ni Ledger, ni une plateforme, ni un support technique.", "Ne l'écrivez pas non plus dans les mémos de NidPie : ils sont enregistrés sur votre serveur, pas sur papier."]], ["Garder une trace", ["Ajoutez chaque achat ou vente avec sa date, son prix et ses frais : NidPie en déduit votre quantité et votre prix moyen.", "Cet historique aide aussi à préparer ses obligations fiscales. Renseignez-vous auprès d'un conseiller ou du SPF Finances pour votre situation."]], ["À vérifier de temps en temps", ["Les récompenses de staking arrivent-elles toujours ?", "La plateforme a-t-elle changé ses conditions, ses frais ou la liste des cryptos proposées ?", "Le Ledger est-il à jour ? Faites les mises à jour uniquement depuis l'application officielle.", "Retirez les anciennes autorisations données à des applications ou des sites que vous n'utilisez plus."]]];
+  if (p === 'senti') {
+    const d = S.senti?.days || [];
+    if (!d.length) { wrap(detailHead(t('Sentiment du marché')) + none('Indice en chargement…')); return; }
+    const v = d[0].v, days = [...d].reverse(), avg = Math.round(d.slice(0, 30).reduce((s, x) => s + x.v, 0) / Math.min(30, d.length));
+    const bw = 100 / days.length;
+    const bars = days.map((x, i) => `<rect x="${(i * bw + bw * 0.15).toFixed(2)}" y="${100 - x.v}" width="${(bw * 0.7).toFixed(2)}" height="${x.v}" rx="0.8" fill="${sentiColor(x.v)}"><title>${new Date(x.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })} : ${x.v} · ${esc(sentiLabel(x.v))}</title></rect>`).join('');
+    wrap(detailHead(t('Sentiment du marché'), esc(t('Indice crypto « peur et avidité », de 0 à 100, mis à jour chaque jour'))) + `
+      <div class="senti-top">${gaugeSvg(v, 220)}<div><b class="senti-big" style="color:${sentiColor(v)}">${esc(sentiLabel(v))}</b>
+        <div class="hd-stats senti-stats">
+          <div><span>${esc(t('Hier'))}</span><b>${d[1]?.v ?? '—'}</b></div>
+          <div><span>${esc(t('Il y a 7 jours'))}</span><b>${d[7]?.v ?? '—'}</b></div>
+          <div><span>${esc(t('Moyenne 30 jours'))}</span><b>${avg}</b></div>
+        </div></div></div>
+      <div class="h-sec">${esc(t('Les 30 derniers jours'))}</div>
+      <svg class="senti-bars" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="${esc(t('Les 30 derniers jours'))}">
+        <line x1="0" x2="100" y1="50" y2="50" class="senti-mid"/>${bars}</svg>
+      <div class="senti-scale small">${SENTI.map((s, i) => `<span><i style="background:${sentiColor([12, 35, 50, 65, 88][i])}"></i>${esc(t(s[1]))} (${i ? SENTI[i - 1][0] : 0}–${s[0] === 101 ? 100 : s[0] - 1})</span>`).join('')}</div>
+      <div class="senti-help">
+        <p>${esc(t("L'indice résume l'humeur du marché crypto à partir de la volatilité, des volumes, des réseaux sociaux, de la part du Bitcoin et des recherches en ligne."))}</p>
+        <p>${esc(t("Une peur extrême veut dire que beaucoup vendent dans l'inquiétude ; une avidité extrême, que l'euphorie domine. Ce n'est pas un conseil d'achat ou de vente : seulement un thermomètre."))}</p>
+        <p class="dim small">${esc(t('Source : alternative.me (indice Fear & Greed crypto).'))}</p>
+      </div>`);
+    return;
+  }
   if (p === 'guide') {
     if (document.getElementById('guidePage') && !S.guideFull) return;   // pas de réaffichage pendant la lecture
     S.guideFull = false;
@@ -2822,6 +2870,7 @@ async function detailAction(a, v) {
 
 async function loadHomeData() {
   loadNews().then(renderHome);
+  loadSentiment(); setInterval(loadSentiment, 30 * 60 * 1000);
   refreshQuotes().then(renderHome);
   loadAgenda().then(renderHome).catch(() => {});
   await Promise.all(homeFavs().map(async (w) => {

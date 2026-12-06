@@ -81,6 +81,7 @@ pub const ASSETS: &[(&str, &str, &str, u32, &str)] = &[
     ("sui", "native", "", 9, "Sui"),
     ("sui", "staked", "", 9, "SUI stakés"),
     ("aptos", "native", "", 8, "Aptos (APT)"),
+    ("dot", "native", "", 10, "Polkadot (DOT, staké compris)"),
     ("near", "native", "", 24, "NEAR"),
     ("near", "staked", "", 24, "NEAR stakés (chez les validateurs)"),
 ];
@@ -94,6 +95,7 @@ pub fn ticker(chain: &str, asset: &str) -> String {
         ("sol", "native" | "staked") => "SOL".into(),
         ("tao", _) => "TAO".into(),
         ("near", _) => "NEAR".into(),
+        ("dot", _) => "DOT".into(),
         ("polygon", "native") => "POL".into(),
         ("arbitrum" | "base" | "optimism", "native") => "ETH".into(),
         ("avax", "native") => "AVAX".into(),
@@ -146,7 +148,7 @@ pub fn detect(a: &str) -> Vec<&'static str> {
     if valid_address("eth", a) {
         return EVM.iter().map(|e| e.0).collect();
     }
-    for c in ["near", "sui", "ltc", "doge", "tron", "xrp", "atom", "ada", "xlm", "tao", "btc", "sol", "ton"] {
+    for c in ["dot", "near", "sui", "ltc", "doge", "tron", "xrp", "atom", "ada", "xlm", "tao", "btc", "sol", "ton"] {
         if valid_address(c, a) {
             return if c == "sui" { vec!["sui", "aptos"] } else { vec![c] };
         }
@@ -176,6 +178,7 @@ pub fn valid_address(chain: &str, a: &str) -> bool {
         "sol" => (32..=44).contains(&a.len()) && bitcoin::base58::decode(a).is_ok_and(|b| b.len() == 32),
         "tao" => (46..=50).contains(&a.len()) && a.starts_with('5') && bitcoin::base58::decode(a).is_ok(),
         // NEAR : compte implicite (64 caractères hexadécimaux) ou nom de compte (alice.near)
+        "dot" => (46..=48).contains(&a.len()) && a.starts_with('1') && b58_len(a) == Some(35),
         "near" => {
             (a.len() == 64 && a.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
                 || ((a.ends_with(".near") || a.ends_with(".tg")) && (2..=64).contains(&a.len()) && a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c)))
@@ -296,6 +299,19 @@ pub async fn balance(http: &reqwest::Client, chain: &str, address: &str, asset_i
             }
             let txt = r.text().await.map_err(|_| "réponse illisible d'Aptos".to_string())?;
             Ok(txt.trim().trim_matches('"').parse::<f64>().map_err(|_| "réponse inattendue d'Aptos".to_string())? / scale)
+        }
+        "dot" => {
+            // depuis la migration de 2025, les DOT vivent sur l'Asset Hub ; l'ancienne chaîne est ajoutée par sécurité
+            let mut total = 0.0;
+            let mut ok = false;
+            for host in ["polkadot-asset-hub-public-sidecar", "polkadot-public-sidecar"] {
+                if let Ok(v) = get_json(http, &format!("https://{host}.parity-chains.parity.io/accounts/{address}/balance-info")).await {
+                    let n = |k: &str| v[k].as_str().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+                    total += n("free") + n("reserved");
+                    ok = true;
+                }
+            }
+            if ok { Ok(total / scale) } else { Err("nœuds Polkadot injoignables".into()) }
         }
         "near" if asset_id == "staked" => near_staked(http, address).await,
         "near" => near_liquid(http, address).await,
@@ -557,7 +573,7 @@ pub async fn explore(http: &reqwest::Client, chain: &str, address: &str, tao_key
             }
             Ok(out)
         }
-        "ltc" | "doge" | "xrp" | "tron" | "atom" | "ada" | "xlm" | "ton" | "sui" | "aptos" => {
+        "dot" | "ltc" | "doge" | "xrp" | "tron" | "atom" | "ada" | "xlm" | "ton" | "sui" | "aptos" => {
             let mut out = Vec::new();
             for a in ASSETS.iter().filter(|a| a.0 == chain) {
                 match balance(http, chain, address, a.1, "").await {
@@ -743,6 +759,7 @@ mod tests {
         assert_eq!(detect("0x0000000000000000000000000000000000000000000000000000000000000005"), vec!["sui", "aptos"]);
         assert_eq!(detect("So11111111111111111111111111111111111111112"), vec!["sol"]);
         assert_eq!(detect("5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"), vec!["tao"]);
+        assert_eq!(detect("13UVJyLnbVp9RBZYFwFGyDvVd1y27Tt8tkntv6Q7JVPhFsTB"), vec!["dot"]);
         assert!(!valid_address("near", "462A3AA773E6B6242DEC43CF0EF183892D56BE04D27CE514B41FA462F41B98C3"));
         assert_eq!(base64_std(b"{\"a\":1}"), "eyJhIjoxfQ==");
         assert_eq!(ticker("eth", "STETH"), "STETH");

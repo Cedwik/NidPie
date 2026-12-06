@@ -121,6 +121,7 @@ async fn main() {
         .route("/platforms", get(get_platforms).put(put_platforms))
         .route("/calendar", get(calendar))
         .route("/news", get(get_news))
+        .route("/sentiment", get(get_sentiment))
         .route("/notes", get(get_note).put(put_note))
         .route("/search", get(search))
         .route("/candles", get(candles))
@@ -1288,6 +1289,40 @@ struct NewsQ {
     #[serde(default)]
     lang: Option<String>,
 }
+/// Indice crypto « peur et avidité » (alternative.me, gratuit, sans clé) : 31 derniers jours, gardé 30 minutes.
+async fn get_sentiment(State(st): State<AppState>) -> ApiResult {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
+    if let Some((at, v)) = CACHE.lock().unwrap().as_ref() {
+        if at.elapsed() < std::time::Duration::from_secs(1800) {
+            return Ok(Json(v.clone()));
+        }
+    }
+    let days: Vec<Value> = if std::env::var("VIGIE_MOCK").is_ok_and(|v| v == "1") {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) / 86400 * 86400;
+        (0..31u64).map(|i| json!({ "t": now - i * 86400, "v": (25 + (i * 37 % 60)) as u64 - if i == 0 { 22 } else { 0 } })).collect()
+    } else {
+        let r = st.http.get("https://api.alternative.me/fng/?limit=31").send().await.map_err(|_| err(StatusCode::BAD_GATEWAY, "indice injoignable"))?;
+        let v: Value = r.json().await.map_err(|_| err(StatusCode::BAD_GATEWAY, "indice illisible"))?;
+        v["data"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|d| {
+                        let num = |k: &str| d[k].as_str().and_then(|s| s.parse::<u64>().ok()).or_else(|| d[k].as_u64());
+                        Some(json!({ "t": num("timestamp")?, "v": num("value")?.min(100) }))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    if days.is_empty() {
+        return Err(err(StatusCode::BAD_GATEWAY, "indice indisponible"));
+    }
+    let out = json!({ "source": "alternative.me", "days": days });
+    *CACHE.lock().unwrap() = Some((std::time::Instant::now(), out.clone()));
+    Ok(Json(out))
+}
+
 async fn get_news(State(st): State<AppState>, Extension(me): Extension<Me>, Query(q): Query<NewsQ>) -> Json<Value> {
     let watch: Vec<(String, Vec<String>)> = me.store.data.read().await.watchlist.iter().map(|w| (w.symbol.clone(), news::keys_for(&w.symbol, &w.name))).collect();
     let days = q.days.unwrap_or(7).clamp(1, 14);
