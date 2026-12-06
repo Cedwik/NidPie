@@ -1,4 +1,4 @@
-/* Vigie — interface web (graphiques, dessins, liste de suivi, alarmes) */
+/* NidPie — interface web (graphiques, dessins, liste de suivi, alarmes) */
 (() => {
 'use strict';
 const LWC = window.LightweightCharts;
@@ -816,7 +816,7 @@ function updateTitle() {
       name = [shortSym(S.symbol), price != null ? fmt(price, S.prec) : '', q ? fmtPct(q.change_pct) : ''].filter(Boolean).join(' ');
     }
   }
-  const title = name ? name + ' · Vigie' : 'Vigie';
+  const title = name ? name + ' · NidPie' : 'NidPie';
   if (document.title !== title) document.title = title;
 }
 
@@ -969,7 +969,7 @@ function announceAlarm(a) {
   toast('🔔 ' + esc(msg), 'alarm');
   beep();
   if ('Notification' in window && Notification.permission === 'granted') {
-    navigator.serviceWorker?.getRegistration().then((reg) => reg ? reg.showNotification(tr('Alarme Vigie'), { body: tr(msg), icon: 'icons/icon-192.png', tag: a.id }) : new Notification(tr('Alarme Vigie'), { body: tr(msg) }))
+    navigator.serviceWorker?.getRegistration().then((reg) => reg ? reg.showNotification(tr('Alarme NidPie'), { body: tr(msg), icon: 'icons/icon-192.png', tag: a.id }) : new Notification(tr('Alarme NidPie'), { body: tr(msg) }))
       .catch(() => {});
   }
 }
@@ -2158,7 +2158,7 @@ async function loadHomeData() {
   }));
   renderHome();
 }
-// « Vigie » ramène toujours à la vue d'ensemble (même depuis une page détaillée)
+// « NidPie » ramène toujours à la vue d'ensemble (même depuis une page détaillée)
 $('#homeBtn').addEventListener('click', () => { if (!$('#home').hidden && S.homePage) openDetail(null); else if ($('#home').hidden) showHome(true); else { $('#home').scrollTop = 0; } });
 // les commandes du graphique (unités de temps, comparer, indicateurs…) referment l'accueil
 $('#top').addEventListener('click', (e) => {

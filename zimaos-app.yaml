@@ -23,8 +23,8 @@ services:
       envs:
         - container: VIGIE_CODE
           description:
-            en_us: Access code for the website and VigieBar
-            fr_fr: Code d'accès au site et à VigieBar
+            en_us: Access code for the website and NidPieBar
+            fr_fr: Code d'accès au site et à NidPieBar
       ports:
         - container: "8420"
           description:
@@ -63,8 +63,8 @@ x-casaos:
   port_map: "8420"
   scheme: http
   title:
-    en_us: Vigie
-    fr_fr: Vigie
+    en_us: NidPie
+    fr_fr: NidPie
   tagline:
     en_us: Charts, drawings and price alerts for crypto and stocks
     fr_fr: Graphiques, dessins et alertes de prix pour cryptos et actions

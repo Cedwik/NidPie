@@ -1,8 +1,8 @@
-# Vigie — votre plateforme de marchés perso
+# NidPie — votre plateforme de marchés perso
 
 - **Serveur** (Rust) sur le ZimaOS : site web, données, surveillance des prix 24 h/24, alertes Telegram.
 - **Site** : graphiques en chandeliers, outils de dessin, liste de suivi (cryptos, actions, indices, ETF), alarmes. Il s'installe sur le téléphone comme une application.
-- **VigieBar.exe** (Rust) : le bandeau de prix et l'icône près de l'horloge sur Windows, synchronisés avec le serveur.
+- **NidPieBar.exe** (Rust) : le bandeau de prix et l'icône près de l'horloge sur Windows, synchronisés avec le serveur.
 
 Sources des prix : Binance pour les cryptos, Yahoo Finance pour les actions, indices et ETF. Gratuit et sans compte.
 Les cotations d'actions Yahoo peuvent avoir quelques minutes de retard selon la bourse.
@@ -51,9 +51,9 @@ Sur le site, ouvrez **⚙ Réglages**, puis **Alertes Telegram**, et suivez les 
   Vous obtenez une adresse du type `https://zima.votre-reseau.ts.net`. Ouvrez-la sur le téléphone et ajoutez-la à l'écran d'accueil.
 - Dans tous les cas, les **alertes Telegram** arrivent partout, sans rien de plus.
 
-## 4. VigieBar sur Windows
+## 4. NidPieBar sur Windows
 
-1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger VigieBar.exe**. Vous le trouvez aussi dans les [Releases GitHub](https://github.com/Cedwik/Vigie/releases/latest).
+1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger NidPieBar.exe**. Vous le trouvez aussi dans les [Releases GitHub](https://github.com/Cedwik/Vigie/releases/latest).
 2. Lancez-le. Au premier démarrage, la fenêtre **Connexion** s'ouvre : indiquez l'adresse du serveur (`http://ADRESSE-DU-ZIMA:8420`) et votre code.
 3. Utilisation :
    - **Bandeau** : glissez-le pour le déplacer. Un double-clic ou un clic droit ouvre les alarmes et les réglages.
@@ -68,7 +68,7 @@ Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », ca
 - **Réorganiser** : glissez la poignée ⋮⋮ à gauche d'un symbole, y compris vers un autre groupe.
 - **Groupes** : utilisez **＋ Groupe**. Cliquez sur le titre d'un groupe pour le replier ; son menu ⋯ permet de le renommer, le déplacer ou le supprimer.
 - **Menu d'un symbole** : bouton ⋯, clic droit ou appui long sur téléphone. Vous y trouvez favori, drapeau de couleur, groupe, création d'alarme et suppression.
-- **Favoris ★** : ils apparaissent dans la barre de raccourcis sous l'en-tête, et dans le bandeau VigieBar si vous n'y avez pas choisi d'autres symboles.
+- **Favoris ★** : ils apparaissent dans la barre de raccourcis sous l'en-tête, et dans le bandeau NidPieBar si vous n'y avez pas choisi d'autres symboles.
 - **Unités de temps** : 1m, 5m, 15m, 30m, 1H, 2H, 4H, 1J, 1S, 1M (mois), 3M (trimestre).
 
 ## Graphiques et analyse
@@ -90,19 +90,19 @@ Vous voyez alors la valeur de chaque position, la valeur totale en euros (les do
 - **Prix cible** : l'alarme sonne quand le prix franchit un niveau.
 - **Variation %** : l'alarme sonne quand le symbole bouge de X % ou plus. C'est mesuré sur 24 h pour les cryptos et sur la journée pour les actions, à la hausse, à la baisse ou dans les deux sens.
 
-Les alertes arrivent sur Telegram, sur le site et dans VigieBar.
+Les alertes arrivent sur Telegram, sur le site et dans NidPieBar.
 
 ## Appli Android et widget
 
-Téléchargez **Vigie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Releases](https://github.com/Cedwik/Vigie/releases/latest).
+Téléchargez **NidPie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Releases](https://github.com/Cedwik/Vigie/releases/latest).
 - Au premier lancement, indiquez l'adresse de la maison, éventuellement celle de l'extérieur (Tailscale), et votre code. L'appli choisit seule l'adresse qui répond.
-- **Widget** : appui long sur l'écran d'accueil → Widgets → Vigie. Il affiche vos favoris ★ avec leur prix et leur variation, et se met à jour toutes les 15 minutes ou d'un appui sur ↻. Un appui sur une ligne ouvre le symbole.
+- **Widget** : appui long sur l'écran d'accueil → Widgets → NidPie. Il affiche vos favoris ★ avec leur prix et leur variation, et se met à jour toutes les 15 minutes ou d'un appui sur ↻. Un appui sur une ligne ouvre le symbole.
 - Appui long sur l'icône de l'appli → **Connexion** pour changer d'adresse.
 
 ## Thèmes et langues
 
 - ⚙ Réglages → **Apparence** : Sombre, Clair ou Personnalisé (choix de 6 couleurs). Le thème est enregistré sur chaque appareil.
-- ⚙ Réglages → **Langue** : français ou anglais. VigieBar et les messages Telegram suivent la langue choisie sur le site. L'appli Android suit la langue du téléphone.
+- ⚙ Réglages → **Langue** : français ou anglais. NidPieBar et les messages Telegram suivent la langue choisie sur le site. L'appli Android suit la langue du téléphone.
 
 ## Portefeuille : historique et agenda
 
@@ -111,7 +111,7 @@ Téléchargez **Vigie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Rel
 
 ## Actualité
 
-Sur la page d'accueil (clic sur « Vigie »), un résumé jour par jour des 7 derniers jours :
+Sur la page d'accueil (clic sur « NidPie »), un résumé jour par jour des 7 derniers jours :
 - **En bref** : les 3 sujets les plus repris de la journée, puis le détail avec un lien vers chaque article.
 - Un sujet couvert par plusieurs sources passe devant, et les symboles de votre liste qu'il concerne sont indiqués.
 - **Sources** : Réserve fédérale, BCE, SEC (communiqués officiels), MarketWatch, BBC Business, Le Monde Économie, Les Echos, L'Echo et CoinDesk. Le serveur les lit toutes les 30 minutes et garde 14 jours d'archives.

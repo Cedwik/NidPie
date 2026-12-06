@@ -1,4 +1,4 @@
-# Image construite par GitHub Actions (VigieBar.exe est compilé à part, sur Windows)
+# Image construite par GitHub Actions (NidPieBar.exe est compilé à part, sur Windows)
 FROM rust:1-bookworm AS server
 RUN apt-get update && apt-get install -y --no-install-recommends cmake clang && rm -rf /var/lib/apt/lists/*
 WORKDIR /src

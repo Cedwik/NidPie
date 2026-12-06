@@ -404,7 +404,7 @@ pub fn mock_items() -> Vec<Item> {
 pub fn spawn_loop(news: std::sync::Arc<News>, mock: bool) {
     tokio::spawn(async move {
         let http = reqwest::Client::builder()
-            .user_agent("Mozilla/5.0 (compatible; Vigie/1.0; lecteur RSS personnel)")
+            .user_agent("Mozilla/5.0 (compatible; NidPie/1.0; lecteur RSS personnel)")
             .timeout(Duration::from_secs(20))
             .build()
             .unwrap();

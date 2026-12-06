@@ -1,4 +1,4 @@
-//! Vigie — serveur personnel de suivi de marchés (cryptos, actions, indices).
+//! NidPie — serveur personnel de suivi de marchés (cryptos, actions, indices).
 //! Sert le site web, stocke liste de suivi / dessins / alarmes, surveille les prix
 //! et envoie les alertes sur Telegram.
 mod market;
@@ -143,7 +143,7 @@ async fn main() {
         .with_state(state);
 
     println!("==============================================");
-    println!(" Vigie (version {}) démarré sur le port {port}{}", version(), if mock { "  (MODE SIMULÉ)" } else { "" });
+    println!(" NidPie (version {}) démarré sur le port {port}{}", version(), if mock { "  (MODE SIMULÉ)" } else { "" });
     if generated {
         println!(" Code d'accès généré : {code}  (définissez VIGIE_CODE pour choisir le vôtre)");
     } else {
@@ -653,7 +653,7 @@ async fn detect_telegram(State(st): State<AppState>) -> ApiResult {
 
 async fn test_telegram(State(st): State<AppState>) -> ApiResult {
     let en = st.store.data.read().await.telegram.lang == "en";
-    send_telegram(&st, if en { "✅ <b>Vigie</b> is connected. Your price alerts will arrive here." } else { "✅ <b>Vigie</b> est bien connecté. Vos alertes de prix arriveront ici." })
+    send_telegram(&st, if en { "✅ <b>NidPie</b> is connected. Your price alerts will arrive here." } else { "✅ <b>NidPie</b> est bien connecté. Vos alertes de prix arriveront ici." })
         .await
         .map(|_| Json(json!({ "ok": true })))
         .map_err(|e| err(StatusCode::BAD_GATEWAY, e))

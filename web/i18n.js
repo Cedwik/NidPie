@@ -1,4 +1,4 @@
-/* Vigie : traduction de l'interface (français -> anglais).
+/* NidPie : traduction de l'interface (français -> anglais).
  * Le site est écrit en français ; en anglais, les textes affichés sont remplacés à la volée
  * (texte exact, puis modèles avec chiffres). t() sert pour les textes construits dans le code. */
 const LANG = (() => { try { const v = localStorage.getItem('vigie_lang'); if (v) return JSON.parse(v); } catch (e) {} return (navigator.language || 'fr').slice(0, 2) === 'fr' ? 'fr' : 'en'; })();
@@ -42,7 +42,7 @@ const EN = {
   "dans un sens ou l'autre": 'either way', 'à la hausse': 'up', 'à la baisse': 'down', 'Note (facultatif)': 'Note (optional)', 'ex : cassure de la résistance': 'e.g. resistance breakout',
   "Le sens (hausse ou baisse) est déduit du prix actuel. L'alarme sonne une fois puis se désactive.": 'The direction (up or down) is deduced from the current price. The alert fires once, then turns off.',
   "Exemple : 5 % → vous êtes prévenu si le symbole gagne ou perd 5 % ou plus. L'alarme sonne une fois puis se désactive.": 'Example: 5% → you are notified if the symbol gains or loses 5% or more. The alert fires once, then turns off.',
-  'Annuler': 'Cancel', "Créer l'alarme": 'Create alert', 'Prix invalide': 'Invalid price', 'Pourcentage invalide': 'Invalid percentage', 'Alarme Vigie': 'Vigie alert',
+  'Annuler': 'Cancel', "Créer l'alarme": 'Create alert', 'Prix invalide': 'Invalid price', 'Pourcentage invalide': 'Invalid percentage', 'Alarme NidPie': 'NidPie alert',
   // portefeuille
   'Valeur totale': 'Total value', '＋ Ajouter une position': '＋ Add a position', 'Aucune position.': 'No positions.',
   'Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.': 'Add what you hold (BTC, stocks, USDC…) to track its value and your gains live.',
@@ -101,11 +101,11 @@ const EN = {
   ', puis :': ', then:', 'Détecter ma conversation': 'Detect my chat', 'Envoyer un test': 'Send a test', "Telegram n'est pas encore configuré.": 'Telegram is not set up yet.',
   "Collez d'abord le jeton": 'Paste the token first', 'Jeton enregistré': 'Token saved', 'Message de test envoyé 📨': 'Test message sent 📨',
   'Application Windows': 'Windows app', "Le bandeau de prix et l'icône près de l'horloge, reliés à ce serveur.": 'The price bar and the tray icon, linked to this server.',
-  '⬇ Télécharger VigieBar.exe': '⬇ Download VigieBar.exe', 'Toutes les versions': 'All versions', 'Au premier lancement, indiquez :': 'On first launch, enter:',
+  '⬇ Télécharger NidPieBar.exe': '⬇ Download NidPieBar.exe', 'Toutes les versions': 'All versions', 'Au premier lancement, indiquez :': 'On first launch, enter:',
   'Adresse du serveur :': 'Server address:', "Code d'accès : celui que vous utilisez ici.": 'Access code: the one you use here.',
-  'Application Android': 'Android app', "L'appli Vigie avec son": 'The Vigie app with its', 'widget': 'widget',
+  'Application Android': 'Android app', "L'appli NidPie avec son": 'The NidPie app with its', 'widget': 'widget',
   "de favoris pour l'écran d'accueil, déjà connectée, qui choisit seule entre l'adresse de la maison et celle de l'extérieur.": 'of favorites for the home screen, already signed in, which picks the home or away address on its own.',
-  '⬇ Télécharger Vigie.apk': '⬇ Download Vigie.apk', "Sur iPhone : ouvrez ce site dans Safari, puis « Ajouter à l'écran d'accueil ».": 'On iPhone: open this site in Safari, then "Add to Home Screen".',
+  '⬇ Télécharger NidPie.apk': '⬇ Download NidPie.apk', "Sur iPhone : ouvrez ce site dans Safari, puis « Ajouter à l'écran d'accueil ».": 'On iPhone: open this site in Safari, then "Add to Home Screen".',
   'Version': 'Version', 'Installée': 'Installed', 'Dernière publiée': 'Latest published', 'Mises à jour automatiques depuis': 'Automatic updates from', 'voir les changements': 'see the changes',
   'recherche…': 'checking…', 'indisponible': 'unavailable', 'version de développement': 'development version', '✅ Vous avez la dernière version': '✅ You have the latest version',
   "⏳ Une nouvelle version est disponible : elle s'installera automatiquement d'ici quelques minutes (Watchtower). Rechargez ensuite la page.": '⏳ A new version is available: it will install automatically within a few minutes (Watchtower). Then reload the page.',
@@ -173,7 +173,7 @@ function translateTree(root) {
 }
 if (LANG !== 'fr') {
   document.documentElement.lang = LANG;
-  document.title = 'Vigie';
+  document.title = 'NidPie';
   translateTree(document.body);
   new MutationObserver((muts) => {
     for (const m of muts) {

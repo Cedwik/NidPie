@@ -5,7 +5,7 @@ WORKDIR /src
 COPY server/ ./
 RUN cargo build --release --locked
 
-# ---------------------------------------------------------------- 2) application Windows (VigieBar.exe)
+# ---------------------------------------------------------------- 2) application Windows (NidPieBar.exe)
 FROM rust:1-bookworm AS winbar
 RUN apt-get update && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 && rm -rf /var/lib/apt/lists/* \
  && rustup target add x86_64-pc-windows-gnu
@@ -14,8 +14,8 @@ WORKDIR /src
 COPY vigiebar/ ./
 # Si la compilation Windows échoue, le serveur s'installe quand même (le détail est mis dans downloads/)
 RUN mkdir -p /out && (cargo build --release --target x86_64-pc-windows-gnu > /out/build-windows.log 2>&1 \
-      && cp target/x86_64-pc-windows-gnu/release/vigiebar.exe /out/VigieBar.exe && rm /out/build-windows.log \
-      || echo "La compilation de VigieBar.exe a échoué, voir build-windows.log")
+      && cp target/x86_64-pc-windows-gnu/release/vigiebar.exe /out/NidPieBar.exe && rm /out/build-windows.log \
+      || echo "La compilation de NidPieBar.exe a échoué, voir build-windows.log")
 
 # ---------------------------------------------------------------- 3) image finale
 FROM debian:bookworm-slim

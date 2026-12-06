@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Une seule source de couleurs : la palette du site Vigie -->
+    <!-- Une seule source de couleurs : la palette du site NidPie -->
     <color name="bg">#0E1015</color>
     <color name="surface">#14171E</color>
     <color name="surface_2">#1A1E27</color>

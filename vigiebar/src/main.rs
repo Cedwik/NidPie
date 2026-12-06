@@ -1,4 +1,4 @@
-//! VigieBar — bandeau de prix + icône de la zone de notification, reliés au serveur Vigie.
+//! NidPieBar — bandeau de prix + icône de la zone de notification, reliés au serveur NidPie.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use eframe::egui::{self, Color32, RichText, ViewportBuilder, ViewportCommand, ViewportId};
@@ -241,7 +241,7 @@ fn worker(cfg: Arc<Mutex<Config>>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, w
 
 fn notify(title: &str, body: &str) {
     let mut n = notify_rust::Notification::new();
-    n.appname("VigieBar").summary(title).body(body);
+    n.appname("NidPieBar").summary(title).body(body);
     #[cfg(windows)]
     n.sound_name("Default");
     let _ = n.show();
@@ -282,14 +282,14 @@ fn tr(fr: &str) -> String {
         "Supprimer" => "Delete",
         "Réactiver" => "Re-arm",
         "Afficher le bandeau de prix" => "Show the price bar",
-        "Lancer VigieBar au démarrage de Windows" => "Start VigieBar with Windows",
+        "Lancer NidPieBar au démarrage de Windows" => "Start NidPieBar with Windows",
         "Symboles affichés dans le bandeau" => "Symbols shown in the price bar",
         "Ils viennent de votre liste de suivi (modifiable sur le site)." => "They come from your watchlist (editable on the site).",
         "Mode : vos favoris ★ du site (automatique)" => "Mode: your ★ favorites from the site (automatic)",
         "Mode : sélection personnalisée" => "Mode: custom selection",
         "Revenir aux favoris" => "Back to favorites",
         "Remettre le bandeau en bas à droite" => "Move the bar back to the bottom right",
-        "Serveur Vigie" => "Vigie server",
+        "Serveur NidPie" => "NidPie server",
         "L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420" => "Your server address on the Zima, for example http://192.168.1.50:8420",
         "Adresse" => "Address",
         "Code d'accès" => "Access code",
@@ -298,12 +298,12 @@ fn tr(fr: &str) -> String {
         "Connecté au serveur ✔" => "Connected to the server ✔",
         "Ouvrir le site" => "Open the site",
         "● Connecté" => "● Connected",
-        "Ouvrir Vigie (site)" => "Open Vigie (site)",
+        "Ouvrir NidPie (site)" => "Open NidPie (site)",
         "Alarmes et réglages…" => "Alerts and settings…",
         "Afficher le bandeau" => "Show the price bar",
         "Lancer au démarrage" => "Start with Windows",
         "Quitter" => "Quit",
-        "VigieBar — Alarmes et réglages" => "VigieBar · Alerts and settings",
+        "NidPieBar — Alarmes et réglages" => "NidPieBar · Alerts and settings",
         "ex : 105 000" => "e.g. 105000",
         "Erreur serveur {}" => "Server error {}",
         "Serveur injoignable ({})" => "Server unreachable ({})",
@@ -403,21 +403,31 @@ fn open_url(url: &str) {
 mod autostart {
     use winreg::{RegKey, enums::*};
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    // nom actuel ; l'ancien (« VigieBar ») est repris puis effacé pour ne pas lancer deux fois l'appli
+    const NAME: &str = "NidPieBar";
+    const OLD: &str = "VigieBar";
     pub fn enabled() -> bool {
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey(RUN)
-            .and_then(|k| k.get_value::<String, _>("VigieBar"))
-            .is_ok()
+            .map(|k| k.get_value::<String, _>(NAME).is_ok() || k.get_value::<String, _>(OLD).is_ok())
+            .unwrap_or(false)
     }
     pub fn set(on: bool) {
         if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN, KEY_SET_VALUE) {
+            let _ = k.delete_value(OLD);
             if on {
                 if let Ok(exe) = std::env::current_exe() {
-                    let _ = k.set_value("VigieBar", &format!("\"{}\"", exe.display()));
+                    let _ = k.set_value(NAME, &format!("\"{}\"", exe.display()));
                 }
             } else {
-                let _ = k.delete_value("VigieBar");
+                let _ = k.delete_value(NAME);
             }
+        }
+    }
+    /// au démarrage : si le lancement automatique est actif, il pointe vers ce programme-ci (utile après le renommage du fichier)
+    pub fn refresh() {
+        if enabled() {
+            set(true);
         }
     }
 }
@@ -427,6 +437,7 @@ mod autostart {
         false
     }
     pub fn set(_on: bool) {}
+    pub fn refresh() {}
 }
 
 // ============================================================================ application
@@ -588,7 +599,7 @@ impl VigieApp {
         let Some(t) = &self.tray else { return };
         if self.tray_en != en() {
             self.tray_en = en();
-            t.open_site.set_text(tr("Ouvrir Vigie (site)"));
+            t.open_site.set_text(tr("Ouvrir NidPie (site)"));
             t.open_panel.set_text(tr("Alarmes et réglages…"));
             t.show_bar.set_text(tr("Afficher le bandeau"));
             t.autostart.set_text(tr("Lancer au démarrage"));
@@ -610,7 +621,7 @@ impl VigieApp {
         if active > 0 {
             lines.push(if en() { format!("🔔 {active} active alert(s)") } else { format!("🔔 {active} alarme(s) active(s)") });
         }
-        let mut tip = if lines.is_empty() { "VigieBar".to_string() } else { lines.join("\n") };
+        let mut tip = if lines.is_empty() { "NidPieBar".to_string() } else { lines.join("\n") };
         tip.truncate(120);
         let change = syms.first().and_then(|s0| s.quotes.get(s0)).map(|q| q.change_pct);
         let key = format!("{tip}|{:?}", change.map(|c| c >= 0.0));
@@ -848,7 +859,7 @@ impl VigieApp {
             c.bar_visible = visible;
         }
         let mut auto = autostart::enabled();
-        if cfg!(windows) && ui.checkbox(&mut auto, tr("Lancer VigieBar au démarrage de Windows")).changed() {
+        if cfg!(windows) && ui.checkbox(&mut auto, tr("Lancer NidPieBar au démarrage de Windows")).changed() {
             autostart::set(auto);
             if let Some(t) = &self.tray {
                 t.autostart.set_checked(auto);
@@ -898,7 +909,7 @@ impl VigieApp {
     }
 
     fn conn_tab(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(tr("Serveur Vigie")).strong());
+        ui.label(RichText::new(tr("Serveur NidPie")).strong());
         ui.label(RichText::new(tr("L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420")).color(DIM).size(11.5));
         egui::Grid::new("conn").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             ui.label(tr("Adresse"));
@@ -948,7 +959,7 @@ fn build_tray(bar_visible: bool) -> Option<Tray> {
         return None;
     }
     let menu = Menu::new();
-    let open_site = MenuItem::new(tr("Ouvrir Vigie (site)"), true, None);
+    let open_site = MenuItem::new(tr("Ouvrir NidPie (site)"), true, None);
     let open_panel = MenuItem::new(tr("Alarmes et réglages…"), true, None);
     let show_bar = CheckMenuItem::new(tr("Afficher le bandeau"), true, bar_visible, None);
     let autostart = CheckMenuItem::new(tr("Lancer au démarrage"), cfg!(windows), autostart::enabled(), None);
@@ -963,7 +974,7 @@ fn build_tray(bar_visible: bool) -> Option<Tray> {
     let icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("VigieBar")
+        .with_tooltip("NidPieBar")
         .with_icon(tray_image(None))
         .build()
         .ok()?;
@@ -1020,7 +1031,7 @@ impl eframe::App for VigieApp {
             ctx.show_viewport_immediate(
                 ViewportId::from_hash_of("vigie_panel"),
                 ViewportBuilder::default()
-                    .with_title(tr("VigieBar — Alarmes et réglages"))
+                    .with_title(tr("NidPieBar — Alarmes et réglages"))
                     .with_inner_size([520.0, 560.0])
                     .with_min_inner_size([420.0, 380.0]),
                 |ui, _class| self.panel_ui(ui),
@@ -1034,10 +1045,11 @@ impl eframe::App for VigieApp {
 }
 
 fn main() -> eframe::Result {
+    autostart::refresh();
     let cfg = load_config();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("VigieBar")
+            .with_title("NidPieBar")
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()

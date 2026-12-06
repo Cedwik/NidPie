@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile Vigie.apk avec les outils du SDK Android (sans Gradle).
+# Compile NidPie.apk avec les outils du SDK Android (sans Gradle).
 # Variables : ANDROID_HOME, VERSION_CODE, VERSION_NAME (facultatives)
 #             KS_FILE (clé de signature, par défaut vigie.keystore) et KS_PASS (obligatoire)
 set -euo pipefail
@@ -25,6 +25,6 @@ if [ -z "${KS_PASS:-}" ]; then echo "KS_PASS manquant : secret ANDROID_KEYSTORE_
 KS="${KS_FILE:-vigie.keystore}"
 [ -s "$KS" ] || { echo "Clé de signature introuvable ($KS) : le secret ANDROID_KEYSTORE_B64 n'est pas configuré" >&2; exit 1; }
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias vigie --ks-pass env:KS_PASS \
-  --out build/Vigie.apk build/aligned.apk
-"$BT/apksigner" verify build/Vigie.apk
-ls -l build/Vigie.apk
+  --out build/NidPie.apk build/aligned.apk
+"$BT/apksigner" verify build/NidPie.apk
+ls -l build/NidPie.apk

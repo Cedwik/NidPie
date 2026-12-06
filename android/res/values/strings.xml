@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Vigie</string>
-    <string name="widget_label">Vigie, favorites</string>
+    <string name="app_name">NidPie</string>
+    <string name="widget_label">NidPie, favorites</string>
     <string name="setup_title">Server connection</string>
-    <string name="setup_intro">Enter the address of your Vigie server and your access code. They are only kept on this phone.</string>
+    <string name="setup_intro">Enter the address of your NidPie server and your access code. They are only kept on this phone.</string>
     <string name="label_local">Home address</string>
     <string name="hint_local">http://192.168.1.50:8420</string>
     <string name="label_remote">Address when away (optional)</string>
@@ -16,13 +16,13 @@
     <string name="err_code">Enter your access code.</string>
     <string name="err_unreachable">No address responds. Check the address and that the Zima is on.</string>
     <string name="err_badcode">The server responds, but the access code is refused.</string>
-    <string name="loading">Connecting to Vigie…</string>
+    <string name="loading">Connecting to NidPie…</string>
     <string name="offline_title">Server unreachable</string>
     <string name="offline_text">Neither the home address nor the away address responds.</string>
     <string name="retry">Retry</string>
     <string name="edit_connection">Edit connection</string>
     <string name="widget_empty">Your watchlist is empty</string>
-    <string name="widget_setup">Tap to set up Vigie</string>
+    <string name="widget_setup">Tap to set up NidPie</string>
     <string name="widget_offline">Server unreachable</string>
     <string name="refresh">Refresh</string>
     <string name="shortcut_setup">Connection</string>
