@@ -3,17 +3,17 @@
     <string name="app_name">NidPie</string>
     <string name="widget_label">NidPie, favorites</string>
     <string name="setup_title">Server connection</string>
-    <string name="setup_intro">Enter the address of your NidPie server and your access code. They are only kept on this phone.</string>
+    <string name="setup_intro">Enter the address of your NidPie server, then your username and password (or the server access code). They are only kept on this phone.</string>
     <string name="label_local">Home address</string>
     <string name="hint_local">http://192.168.1.50:8420</string>
     <string name="label_remote">Address when away (optional)</string>
     <string name="hint_remote">https://zima.your-network.ts.net</string>
     <string name="help_remote">For example your Tailscale address. The app tries home first, then this one.</string>
-    <string name="label_code">Access code</string>
+    <string name="label_code">Or server access code (owner)</string>
     <string name="save">Test and save</string>
     <string name="testing">Testing the connection…</string>
     <string name="err_local">Enter at least the home address.</string>
-    <string name="err_code">Enter your access code.</string>
+    <string name="err_code">Enter your username and password, or the access code.</string>
     <string name="err_unreachable">No address responds. Check the address and that the Zima is on.</string>
     <string name="err_badcode">The server responds, but the access code is refused.</string>
     <string name="loading">Connecting to NidPie…</string>
@@ -27,4 +27,8 @@
     <string name="refresh">Refresh</string>
     <string name="shortcut_setup">Connection</string>
     <string name="updated_at">Last update: %1$s</string>
+    <string name="label_user">Username</string>
+    <string name="label_pass">Password</string>
+    <string name="err_pass">Enter your password.</string>
+    <string name="err_badlogin">Wrong username or password.</string>
 </resources>

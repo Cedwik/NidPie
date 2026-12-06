@@ -1,13 +1,14 @@
 //! NidPie — serveur personnel de suivi de marchés (cryptos, actions, indices).
 //! Sert le site web, stocke liste de suivi / dessins / alarmes, surveille les prix
 //! et envoie les alertes sur Telegram.
+mod accounts;
 mod market;
 mod news;
 mod store;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, Request, State},
+    extract::{Extension, Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -29,12 +30,23 @@ use tower_http::{compression::CompressionLayer, services::{ServeDir, ServeFile},
 struct AppState {
     news: Arc<news::News>,
     data_dir: Arc<String>,
-    store: Arc<Store>,
+    /// données de chaque compte
+    spaces: Arc<store::Spaces>,
+    accounts: Arc<accounts::Accounts>,
     market: Arc<Market>,
     http: reqwest::Client,
     code: Arc<String>,
     /// tentatives de code ratées par adresse IP (anti force brute)
     fails: Arc<Mutex<HashMap<IpAddr, Fails>>>,
+    /// inscriptions récentes par adresse IP (limite anti-abus)
+    signups: Arc<Mutex<HashMap<IpAddr, Vec<Instant>>>>,
+}
+
+/// Compte de la requête en cours (déterminé par le jeton ou le code d'accès).
+#[derive(Clone)]
+struct Me {
+    id: String,
+    store: Arc<Store>,
 }
 
 /// Code refusé s'il est vide ou laissé à la valeur d'exemple (publique dans le dépôt).
@@ -87,15 +99,18 @@ async fn main() {
     let state = AppState {
         news: news_store,
         data_dir: Arc::new(data_dir.clone()),
-        store: store.clone(),
+        spaces: Arc::new(store::Spaces::new(&data_dir, store.clone())),
+        accounts: Arc::new(accounts::Accounts::open(&data_dir)),
         market: Arc::new(Market::new(mock)),
         http: reqwest::Client::builder().timeout(Duration::from_secs(15)).build().unwrap(),
         code: Arc::new(code.clone()),
         fails: Arc::new(Mutex::new(HashMap::new())),
+        signups: Arc::new(Mutex::new(HashMap::new())),
     };
 
     tokio::spawn(alarm_loop(state.clone()));
     tokio::spawn(snapshot_loop(state.clone()));
+    tokio::spawn(backup_loop(state.clone()));
 
     let api = Router::new()
         .route("/auth/check", get(auth_check))
@@ -118,7 +133,19 @@ async fn main() {
         .route("/telegram/detect", post(detect_telegram))
         .route("/telegram/test", post(test_telegram))
         .route("/revision", get(revision))
+        .route("/account", get(account_me).delete(account_delete))
+        .route("/account/password", post(account_password))
+        .route("/account/logout", post(account_logout))
+        .route("/account/logout-all", post(account_logout_all))
+        .route("/account/settings", axum::routing::put(account_settings))
+        .route("/backup", get(backup_download))
+        .route("/restore", post(backup_restore))
+        .route("/backups", get(backups_list))
+        .route("/backups/{name}/restore", post(backups_restore))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth))
+        .route("/account/config", get(account_config))
+        .route("/account/login", post(account_login))
+        .route("/account/register", post(account_register))
         .route("/ping", get(|| async { Json(json!({ "ok": true, "app": "vigie", "version": version(), "build_date": build_date() })) }))
         .route("/logo", get(logo));
 
@@ -155,9 +182,10 @@ async fn main() {
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap();
 }
 
-async fn auth_check(State(st): State<AppState>) -> Json<Value> {
-    let lang = st.store.data.read().await.telegram.lang.clone();
-    Json(json!({ "ok": true, "version": version(), "build_date": build_date(), "lang": if lang.is_empty() { "fr".to_string() } else { lang } }))
+async fn auth_check(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {
+    let lang = me.store.data.read().await.telegram.lang.clone();
+    let username = st.accounts.data.read().await.users.iter().find(|u| u.id == me.id).map(|u| u.username.clone()).unwrap_or_default();
+    Json(json!({ "ok": true, "version": version(), "build_date": build_date(), "lang": if lang.is_empty() { "fr".to_string() } else { lang }, "user": username, "owner": me.id == accounts::OWNER }))
 }
 
 fn build_date() -> String {
@@ -237,8 +265,19 @@ async fn auth(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketA
             }
         }
     }
-    if same(given.as_bytes(), st.code.as_bytes()) {
+    // code d'accès du serveur : ouvre le compte du propriétaire ; sinon jeton de session d'un compte
+    let user = if same(given.as_bytes(), st.code.as_bytes()) {
+        Some(accounts::OWNER.to_string())
+    } else if given.len() == 64 && given.chars().all(|c| c.is_ascii_hexdigit()) {
+        st.accounts.session_user(&given).await
+    } else {
+        None
+    };
+    if let Some(id) = user {
         st.fails.lock().unwrap().remove(&ip);
+        let store = st.spaces.get(&id).await;
+        let mut req = req;
+        req.extensions_mut().insert(Me { id, store });
         return next.run(req).await;
     }
     {
@@ -252,6 +291,362 @@ async fn auth(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketA
     }
     tokio::time::sleep(Duration::from_millis(400)).await; // ralentit les essais en série
     (StatusCode::UNAUTHORIZED, Json(json!({ "error": "code d'accès invalide" }))).into_response()
+}
+
+// -------------------------------------------------------------------- comptes
+async fn user_ids(st: &AppState) -> Vec<String> {
+    st.accounts.data.read().await.users.iter().map(|u| u.id.clone()).collect()
+}
+
+/// Vrai si l'adresse IP est bloquée après trop d'essais ratés (connexion ou code).
+fn locked(st: &AppState, ip: IpAddr) -> bool {
+    let mut f = st.fails.lock().unwrap();
+    f.retain(|_, x| x.last.elapsed() < LOCK_MAX);
+    if let Some(x) = f.get_mut(&ip) {
+        if x.count >= MAX_FAILS {
+            if x.last.elapsed() < lock_time(x.strikes) {
+                return true;
+            }
+            x.strikes += 1;
+            x.count = 0;
+        }
+    }
+    false
+}
+fn add_fail(st: &AppState, ip: IpAddr) {
+    let mut f = st.fails.lock().unwrap();
+    let x = f.entry(ip).or_insert(Fails { count: 0, last: Instant::now(), strikes: 0 });
+    x.count += 1;
+    x.last = Instant::now();
+    if x.count == MAX_FAILS {
+        println!("[sécurité] {ip} bloquée {} min après {MAX_FAILS} essais ratés", lock_time(x.strikes).as_secs() / 60);
+    }
+}
+
+fn host_guard(headers: &HeaderMap) -> Result<(), (StatusCode, Json<Value>)> {
+    let host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if host_ok(host) { Ok(()) } else { Err(err(StatusCode::MISDIRECTED_REQUEST, "nom d'hôte non autorisé (ajoutez-le à VIGIE_HOSTS)")) }
+}
+
+/// Public : faut-il proposer l'inscription ?
+async fn account_config(State(st): State<AppState>, headers: HeaderMap) -> ApiResult {
+    host_guard(&headers)?;
+    let d = st.accounts.data.read().await;
+    Ok(Json(json!({ "open_signup": d.open_signup && d.users.len() < accounts::MAX_USERS })))
+}
+
+#[derive(Deserialize)]
+struct Creds {
+    username: String,
+    password: String,
+    #[serde(default)]
+    device: String,
+}
+
+async fn account_login(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(c): Json<Creds>) -> ApiResult {
+    host_guard(&headers)?;
+    let ip = addr.ip();
+    if locked(&st, ip) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "trop d'essais : réessayez plus tard"));
+    }
+    let name = c.username.trim().to_lowercase();
+    let found = st.accounts.data.read().await.users.iter().find(|u| !u.username.is_empty() && u.username.to_lowercase() == name).map(|u| (u.id.clone(), u.pass.clone()));
+    let pass = c.password.clone();
+    let stored = found.as_ref().map(|f| f.1.clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| accounts::dummy_hash().to_string());
+    let ok = accounts::check_async(pass, stored).await;
+    match found {
+        Some((id, p)) if ok && !p.is_empty() => {
+            st.fails.lock().unwrap().remove(&ip);
+            let token = st.accounts.new_session(&id, &c.device).await;
+            Ok(Json(json!({ "token": token, "user": c.username.trim(), "owner": id == accounts::OWNER })))
+        }
+        _ => {
+            add_fail(&st, ip);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            Err(err(StatusCode::UNAUTHORIZED, "identifiant ou mot de passe incorrect"))
+        }
+    }
+}
+
+async fn account_register(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(c): Json<Creds>) -> ApiResult {
+    host_guard(&headers)?;
+    let ip = addr.ip();
+    if locked(&st, ip) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "trop d'essais : réessayez plus tard"));
+    }
+    let name = c.username.trim().to_string();
+    if !crate::accounts::valid_username(&name) {
+        return Err(err(StatusCode::BAD_REQUEST, "identifiant : 3 à 32 caractères (lettres, chiffres, . _ -)"));
+    }
+    if !crate::accounts::valid_password(&c.password) {
+        return Err(err(StatusCode::BAD_REQUEST, "mot de passe : au moins 8 caractères"));
+    }
+    {
+        let d = st.accounts.data.read().await;
+        if !d.open_signup {
+            return Err(err(StatusCode::FORBIDDEN, "les inscriptions sont fermées sur ce serveur"));
+        }
+        if d.users.len() >= accounts::MAX_USERS {
+            return Err(err(StatusCode::FORBIDDEN, "nombre maximal de comptes atteint"));
+        }
+    }
+    // au plus 5 inscriptions par heure et par adresse IP
+    {
+        let mut m = st.signups.lock().unwrap();
+        let v = m.entry(ip).or_default();
+        v.retain(|t| t.elapsed() < Duration::from_secs(3600));
+        if v.len() >= 5 {
+            return Err(err(StatusCode::TOO_MANY_REQUESTS, "trop d'inscriptions depuis cette adresse : réessayez plus tard"));
+        }
+        v.push(Instant::now());
+    }
+    let pass = c.password.clone();
+    let hash = accounts::hash_async(pass).await;
+    if hash.is_empty() {
+        return Err(err(StatusCode::INTERNAL_SERVER_ERROR, "erreur interne"));
+    }
+    let id = {
+        let mut d = st.accounts.data.write().await;
+        if d.users.iter().any(|u| u.username.eq_ignore_ascii_case(&name)) {
+            return Err(err(StatusCode::CONFLICT, "cet identifiant est déjà pris"));
+        }
+        let id: String = format!("u{}", &crate::accounts::random_token()[..16]);
+        d.users.push(accounts::Account { id: id.clone(), username: name.clone(), pass: hash, created: now() });
+        st.accounts.write(&d);
+        id
+    };
+    println!("[compte] nouveau compte « {name} »");
+    let token = st.accounts.new_session(&id, &c.device).await;
+    Ok(Json(json!({ "token": token, "user": name, "owner": false })))
+}
+
+async fn account_me(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {
+    let d = st.accounts.data.read().await;
+    let u = d.users.iter().find(|u| u.id == me.id);
+    let owner = me.id == accounts::OWNER;
+    Json(json!({
+        "user": u.map(|u| u.username.clone()).unwrap_or_default(),
+        "has_password": u.is_some_and(|u| !u.pass.is_empty()),
+        "owner": owner,
+        "created": u.map(|u| u.created),
+        "sessions": d.sessions.iter().filter(|s| s.user == me.id).count(),
+        "open_signup": d.open_signup,
+        "users": if owner { Some(d.users.len()) } else { None },
+    }))
+}
+
+#[derive(Deserialize)]
+struct PassChange {
+    #[serde(default)]
+    current: String,
+    #[serde(default)]
+    username: Option<String>,
+    new: String,
+}
+/// Change le mot de passe (et, pour le propriétaire, choisit son identifiant la première fois).
+async fn account_password(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Extension(me): Extension<Me>, Json(p): Json<PassChange>) -> ApiResult {
+    let ip = addr.ip();
+    if locked(&st, ip) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "trop d'essais : réessayez plus tard"));
+    }
+    if !crate::accounts::valid_password(&p.new) {
+        return Err(err(StatusCode::BAD_REQUEST, "mot de passe : au moins 8 caractères"));
+    }
+    let (stored, cur_name) = {
+        let d = st.accounts.data.read().await;
+        let u = d.users.iter().find(|u| u.id == me.id).ok_or_else(|| err(StatusCode::NOT_FOUND, "compte introuvable"))?;
+        (u.pass.clone(), u.username.clone())
+    };
+    // mot de passe actuel exigé s'il en existe un
+    if !stored.is_empty() {
+        let cur = p.current.clone();
+        let ok = accounts::check_async(cur, stored).await;
+        if !ok {
+            add_fail(&st, ip);
+            return Err(err(StatusCode::UNAUTHORIZED, "mot de passe actuel incorrect"));
+        }
+    }
+    let new_name = match p.username.map(|u| u.trim().to_string()).filter(|u| !u.is_empty()) {
+        Some(n) if cur_name.is_empty() => {
+            if !crate::accounts::valid_username(&n) {
+                return Err(err(StatusCode::BAD_REQUEST, "identifiant : 3 à 32 caractères (lettres, chiffres, . _ -)"));
+            }
+            Some(n)
+        }
+        _ => None,
+    };
+    if cur_name.is_empty() && new_name.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "choisissez un identifiant"));
+    }
+    let np = p.new.clone();
+    let hash = accounts::hash_async(np).await;
+    let mut d = st.accounts.data.write().await;
+    if let Some(n) = &new_name {
+        if d.users.iter().any(|u| u.id != me.id && u.username.eq_ignore_ascii_case(n)) {
+            return Err(err(StatusCode::CONFLICT, "cet identifiant est déjà pris"));
+        }
+    }
+    if let Some(u) = d.users.iter_mut().find(|u| u.id == me.id) {
+        u.pass = hash;
+        if let Some(n) = new_name {
+            u.username = n;
+        }
+    }
+    // nouveau mot de passe : les autres appareils connectés à ce compte sont déconnectés
+    let keep = crate::accounts::token_hash(&bearer(&headers));
+    d.sessions.retain(|x| x.user != me.id || x.hash == keep);
+    st.accounts.write(&d);
+    Ok(Json(json!({ "ok": true })))
+}
+
+fn bearer(headers: &HeaderMap) -> String {
+    headers.get("x-vigie-code").and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_string()
+}
+
+async fn account_logout(State(st): State<AppState>, headers: HeaderMap) -> Json<Value> {
+    let h = crate::accounts::token_hash(&bearer(&headers));
+    let mut d = st.accounts.data.write().await;
+    d.sessions.retain(|s| s.hash != h);
+    st.accounts.write(&d);
+    Json(json!({ "ok": true }))
+}
+
+/// Déconnecte tous les appareils du compte (sauf le code d'accès du propriétaire, qui reste valable).
+async fn account_logout_all(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {
+    let mut d = st.accounts.data.write().await;
+    d.sessions.retain(|s| s.user != me.id);
+    st.accounts.write(&d);
+    Json(json!({ "ok": true }))
+}
+
+#[derive(Deserialize)]
+struct AccDel {
+    password: String,
+}
+/// Supprime son propre compte et toutes ses données (pas possible pour le propriétaire).
+async fn account_delete(State(st): State<AppState>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Extension(me): Extension<Me>, Json(p): Json<AccDel>) -> ApiResult {
+    if me.id == accounts::OWNER {
+        return Err(err(StatusCode::FORBIDDEN, "le compte du propriétaire ne peut pas être supprimé"));
+    }
+    let ip = addr.ip();
+    if locked(&st, ip) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "trop d'essais : réessayez plus tard"));
+    }
+    let stored = st.accounts.data.read().await.users.iter().find(|u| u.id == me.id).map(|u| u.pass.clone()).unwrap_or_default();
+    let pw = p.password.clone();
+    if !accounts::check_async(pw, stored).await {
+        add_fail(&st, ip);
+        return Err(err(StatusCode::UNAUTHORIZED, "mot de passe incorrect"));
+    }
+    {
+        let mut d = st.accounts.data.write().await;
+        d.users.retain(|u| u.id != me.id);
+        d.sessions.retain(|s| s.user != me.id);
+        st.accounts.write(&d);
+    }
+    st.spaces.remove(&me.id).await;
+    println!("[compte] compte supprimé ({})", me.id);
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct AccSettings {
+    open_signup: bool,
+}
+async fn account_settings(State(st): State<AppState>, Extension(me): Extension<Me>, Json(p): Json<AccSettings>) -> ApiResult {
+    if me.id != accounts::OWNER {
+        return Err(err(StatusCode::FORBIDDEN, "réservé au propriétaire du serveur"));
+    }
+    let mut d = st.accounts.data.write().await;
+    d.open_signup = p.open_signup;
+    st.accounts.write(&d);
+    Ok(Json(json!({ "open_signup": d.open_signup })))
+}
+
+// -------------------------------------------------------------------- sauvegardes
+/// Fichier de sauvegarde de toutes les données du compte (sans le code d'accès du serveur).
+async fn backup_download(Extension(me): Extension<Me>) -> Response {
+    let mut d = me.store.data.read().await.clone();
+    d.access_code.clear();
+    let name = format!("nidpie-sauvegarde-{}.json", chrono::Local::now().format("%Y-%m-%d"));
+    let body = serde_json::to_string_pretty(&json!({ "app": "nidpie", "kind": "backup", "format": 1, "created": now(), "data": d })).unwrap_or_default();
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+            (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// Remplace les données du compte par celles d'une sauvegarde. Une copie de l'état actuel est gardée
+/// juste avant (« avant-restauration »), pour pouvoir revenir en arrière.
+async fn restore_into(st: &AppState, me: &Me, v: Value) -> ApiResult {
+    let inner = if v.get("kind").and_then(|k| k.as_str()) == Some("backup") { v.get("data").cloned().unwrap_or(Value::Null) } else { v };
+    let mut data: store::Data = serde_json::from_value(inner).map_err(|_| err(StatusCode::BAD_REQUEST, "ce fichier n'est pas une sauvegarde NidPie valide"))?;
+    let mut d = me.store.data.write().await;
+    me.store.backup(&d, &st.spaces.backups_dir(&me.id), &format!("avant-restauration-{}", chrono::Local::now().format("%Y-%m-%d-%H%M%S")));
+    data.access_code = d.access_code.clone(); // le code d'accès du serveur ne vient jamais d'un fichier
+    data.revision = d.revision;
+    data.watchlist.truncate(500);
+    data.alarms.truncate(500);
+    data.positions.truncate(200);
+    *d = data;
+    me.store.save(&mut d);
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn backup_restore(State(st): State<AppState>, Extension(me): Extension<Me>, Json(v): Json<Value>) -> ApiResult {
+    restore_into(&st, &me, v).await
+}
+
+/// Sauvegardes automatiques gardées sur le serveur (les plus récentes d'abord).
+async fn backups_list(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {
+    let dir = st.spaces.backups_dir(&me.id);
+    let mut list: Vec<Value> = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    let name = p.file_stem()?.to_str()?.to_string();
+                    (p.extension()? == "json").then(|| json!({ "name": name, "size": e.metadata().map(|m| m.len()).unwrap_or(0) }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    list.sort_by(|a, b| b["name"].as_str().cmp(&a["name"].as_str()));
+    Json(json!(list))
+}
+
+async fn backups_restore(State(st): State<AppState>, Extension(me): Extension<Me>, Path(name): Path<String>) -> ApiResult {
+    // nom de fichier strict : jamais de chemin
+    if name.is_empty() || name.len() > 60 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(err(StatusCode::BAD_REQUEST, "sauvegarde inconnue"));
+    }
+    let f = st.spaces.backups_dir(&me.id).join(format!("{name}.json"));
+    let txt = std::fs::read_to_string(&f).map_err(|_| err(StatusCode::NOT_FOUND, "sauvegarde introuvable"))?;
+    let v: Value = serde_json::from_str(&txt).map_err(|_| err(StatusCode::BAD_REQUEST, "sauvegarde illisible"))?;
+    restore_into(&st, &me, v).await
+}
+
+/// Une sauvegarde par jour et par compte, gardée 30 jours.
+async fn backup_loop(st: AppState) {
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let mut tick = tokio::time::interval(Duration::from_secs(3 * 3600));
+    loop {
+        tick.tick().await;
+        let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+        for id in user_ids(&st).await {
+            let dir = st.spaces.backups_dir(&id);
+            if dir.join(format!("{day}.json")).exists() {
+                continue;
+            }
+            let store = st.spaces.get(&id).await;
+            let d = store.data.read().await;
+            store.backup(&d, &dir, &day);
+        }
+    }
 }
 
 // -------------------------------------------------------------------- marché
@@ -291,21 +686,21 @@ async fn quotes(State(st): State<AppState>, Query(q): Query<QuotesQ>) -> Json<Va
 }
 
 // -------------------------------------------------------------------- liste de suivi
-async fn get_watchlist(State(st): State<AppState>) -> Json<Value> {
-    Json(json!(st.store.data.read().await.watchlist))
+async fn get_watchlist(Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!(me.store.data.read().await.watchlist))
 }
-async fn put_watchlist(State(st): State<AppState>, Json(list): Json<Vec<WatchItem>>) -> Json<Value> {
-    let mut d = st.store.data.write().await;
+async fn put_watchlist(Extension(me): Extension<Me>, Json(list): Json<Vec<WatchItem>>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
     d.watchlist = list;
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Json(json!(d.watchlist))
 }
 
-async fn get_groups(State(st): State<AppState>) -> Json<Value> {
-    Json(json!(st.store.data.read().await.groups))
+async fn get_groups(Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!(me.store.data.read().await.groups))
 }
-async fn put_groups(State(st): State<AppState>, Json(list): Json<Vec<Group>>) -> Json<Value> {
-    let mut d = st.store.data.write().await;
+async fn put_groups(Extension(me): Extension<Me>, Json(list): Json<Vec<Group>>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
     d.groups = list;
     let ids: Vec<String> = d.groups.iter().map(|g| g.id.clone()).collect();
     for w in d.watchlist.iter_mut() {
@@ -313,7 +708,7 @@ async fn put_groups(State(st): State<AppState>, Json(list): Json<Vec<Group>>) ->
             w.group.clear();
         }
     }
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Json(json!(d.groups))
 }
 
@@ -330,8 +725,8 @@ async fn logo(State(st): State<AppState>, Query(q): Query<SymQ>) -> Response {
 }
 
 // -------------------------------------------------------------------- alarmes
-async fn get_alarms(State(st): State<AppState>) -> Json<Value> {
-    let d = st.store.data.read().await;
+async fn get_alarms(Extension(me): Extension<Me>) -> Json<Value> {
+    let d = me.store.data.read().await;
     Json(json!({ "revision": d.revision, "alarms": d.alarms }))
 }
 
@@ -351,7 +746,7 @@ struct NewAlarm {
     #[serde(default)]
     note: Option<String>,
 }
-async fn add_alarm(State(st): State<AppState>, Json(a): Json<NewAlarm>) -> ApiResult {
+async fn add_alarm(State(st): State<AppState>, Extension(me): Extension<Me>, Json(a): Json<NewAlarm>) -> ApiResult {
     if a.kind.as_deref() == Some("pct") {
         let pct = a.pct.filter(|p| p.is_finite() && *p > 0.0).ok_or_else(|| err(StatusCode::BAD_REQUEST, "pourcentage invalide"))?;
         let dir = match a.direction.as_deref() { Some("up") => "up", Some("down") => "down", _ => "both" };
@@ -361,9 +756,9 @@ async fn add_alarm(State(st): State<AppState>, Json(a): Json<NewAlarm>) -> ApiRe
             active: true, created_at: now(), triggered_at: None, triggered_price: None,
             note: a.note.filter(|n| !n.trim().is_empty()),
         };
-        let mut d = st.store.data.write().await;
+        let mut d = me.store.data.write().await;
         d.alarms.push(alarm.clone());
-        st.store.save(&mut d);
+        me.store.save(&mut d);
         return Ok(Json(json!(alarm)));
     }
     if !(a.price.is_finite() && a.price > 0.0) {
@@ -391,27 +786,27 @@ async fn add_alarm(State(st): State<AppState>, Json(a): Json<NewAlarm>) -> ApiRe
         triggered_price: None,
         note: a.note.filter(|n| !n.trim().is_empty()),
     };
-    let mut d = st.store.data.write().await;
+    let mut d = me.store.data.write().await;
     d.alarms.push(alarm.clone());
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Ok(Json(json!(alarm)))
 }
 
-async fn delete_alarm(State(st): State<AppState>, Path(id): Path<String>) -> Json<Value> {
-    let mut d = st.store.data.write().await;
+async fn delete_alarm(Extension(me): Extension<Me>, Path(id): Path<String>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
     d.alarms.retain(|a| a.id != id);
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Json(json!({ "ok": true }))
 }
 
-async fn reactivate_alarm(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult {
+async fn reactivate_alarm(State(st): State<AppState>, Extension(me): Extension<Me>, Path(id): Path<String>) -> ApiResult {
     let symbol = {
-        let d = st.store.data.read().await;
+        let d = me.store.data.read().await;
         d.alarms.iter().find(|a| a.id == id).map(|a| a.symbol.clone())
     }
     .ok_or_else(|| err(StatusCode::NOT_FOUND, "alarme introuvable"))?;
     let current = st.market.quotes(std::slice::from_ref(&symbol)).await.get(&symbol).map(|q| q.price);
-    let mut d = st.store.data.write().await;
+    let mut d = me.store.data.write().await;
     if let Some(a) = d.alarms.iter_mut().find(|a| a.id == id) {
         a.active = true;
         a.triggered_at = None;
@@ -420,20 +815,20 @@ async fn reactivate_alarm(State(st): State<AppState>, Path(id): Path<String>) ->
             a.direction = if a.price < p { "below".into() } else { "above".into() };
         }
     }
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Ok(Json(json!({ "ok": true })))
 }
 
-async fn revision(State(st): State<AppState>) -> Json<Value> {
-    Json(json!({ "revision": st.store.data.read().await.revision }))
+async fn revision(Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!({ "revision": me.store.data.read().await.revision }))
 }
 
 // -------------------------------------------------------------------- portefeuille & notes
-async fn get_portfolio(State(st): State<AppState>) -> Json<Value> {
-    Json(json!(st.store.data.read().await.positions))
+async fn get_portfolio(Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!(me.store.data.read().await.positions))
 }
-async fn put_portfolio(State(st): State<AppState>, Json(list): Json<Vec<Position>>) -> Json<Value> {
-    let mut d = st.store.data.write().await;
+async fn put_portfolio(Extension(me): Extension<Me>, Json(list): Json<Vec<Position>>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
     d.positions = list
         .into_iter()
         .filter(|p| p.qty.is_finite())
@@ -461,14 +856,14 @@ async fn put_portfolio(State(st): State<AppState>, Json(list): Json<Vec<Position
             p
         })
         .collect();
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Json(json!(d.positions))
 }
-async fn get_platforms(State(st): State<AppState>) -> Json<Value> {
-    Json(json!(st.store.data.read().await.platforms))
+async fn get_platforms(Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!(me.store.data.read().await.platforms))
 }
-async fn put_platforms(State(st): State<AppState>, Json(map): Json<HashMap<String, PlatformInfo>>) -> Json<Value> {
-    let mut d = st.store.data.write().await;
+async fn put_platforms(Extension(me): Extension<Me>, Json(map): Json<HashMap<String, PlatformInfo>>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
     d.platforms = map
         .into_iter()
         .map(|(k, mut v)| {
@@ -480,11 +875,11 @@ async fn put_platforms(State(st): State<AppState>, Json(map): Json<HashMap<Strin
         .filter(|(k, _)| !k.is_empty())
         .take(60)
         .collect();
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Json(json!(d.platforms))
 }
-async fn portfolio_history(State(st): State<AppState>) -> Json<Value> {
-    Json(json!(st.store.data.read().await.portfolio_history))
+async fn portfolio_history(Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!(me.store.data.read().await.portfolio_history))
 }
 
 /// Une fois par heure : valeur du portefeuille en euros, enregistrée pour la journée en cours.
@@ -493,50 +888,57 @@ async fn snapshot_loop(st: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(3600));
     loop {
         tick.tick().await;
-        let positions = st.store.data.read().await.positions.clone();
-        if positions.is_empty() {
-            continue;
+        for id in user_ids(&st).await {
+            let store = st.spaces.get(&id).await;
+            snapshot_for(&st, &store).await;
         }
-        let mut syms: Vec<String> = positions.iter().map(|p| p.symbol.clone()).collect();
-        syms.push("EURUSD=X".into());
-        syms.sort();
-        syms.dedup();
-        let q = st.market.quotes(&syms).await;
-        let fx = q.get("EURUSD=X").map(|x| x.price).filter(|x| *x > 0.0);
-        let to_eur = |v: f64, cur: &str| match cur {
-            "EUR" => Some(v),
-            "USD" => fx.map(|f| v / f),
-            _ => None,
-        };
-        let (mut value, mut cost, mut cost_ok) = (0.0, 0.0, true);
-        let mut missing = false;
-        for p in &positions {
-            let Some(x) = q.get(&p.symbol) else { missing = true; continue };
-            match to_eur(p.qty * x.price, &x.currency) {
-                Some(v) => value += v,
-                None => missing = true,
-            }
-            match p.cost.and_then(|c| to_eur(c * p.qty, &x.currency)) {
-                Some(c) => cost += c,
-                None => cost_ok = false,
-            }
-        }
-        if missing || value <= 0.0 {
-            continue; // cours incomplets : on ne fausse pas l'historique
-        }
-        let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        let snap = Snapshot { date: date.clone(), value: (value * 100.0).round() / 100.0, cost: cost_ok.then_some((cost * 100.0).round() / 100.0) };
-        let mut d = st.store.data.write().await;
-        match d.portfolio_history.last_mut() {
-            Some(l) if l.date == date => *l = snap,
-            _ => d.portfolio_history.push(snap),
-        }
-        let n = d.portfolio_history.len();
-        if n > 3660 {
-            d.portfolio_history.drain(0..n - 3660);
-        }
-        st.store.save(&mut d);
     }
+}
+
+async fn snapshot_for(st: &AppState, store: &Store) {
+    let positions = store.data.read().await.positions.clone();
+    if positions.is_empty() {
+        return;
+    }
+    let mut syms: Vec<String> = positions.iter().map(|p| p.symbol.clone()).collect();
+    syms.push("EURUSD=X".into());
+    syms.sort();
+    syms.dedup();
+    let q = st.market.quotes(&syms).await;
+    let fx = q.get("EURUSD=X").map(|x| x.price).filter(|x| *x > 0.0);
+    let to_eur = |v: f64, cur: &str| match cur {
+        "EUR" => Some(v),
+        "USD" => fx.map(|f| v / f),
+        _ => None,
+    };
+    let (mut value, mut cost, mut cost_ok) = (0.0, 0.0, true);
+    let mut missing = false;
+    for p in &positions {
+        let Some(x) = q.get(&p.symbol) else { missing = true; continue };
+        match to_eur(p.qty * x.price, &x.currency) {
+            Some(v) => value += v,
+            None => missing = true,
+        }
+        match p.cost.and_then(|c| to_eur(c * p.qty, &x.currency)) {
+            Some(c) => cost += c,
+            None => cost_ok = false,
+        }
+    }
+    if missing || value <= 0.0 {
+        return; // cours incomplets : on ne fausse pas l'historique
+    }
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let snap = Snapshot { date: date.clone(), value: (value * 100.0).round() / 100.0, cost: cost_ok.then_some((cost * 100.0).round() / 100.0) };
+    let mut d = store.data.write().await;
+    match d.portfolio_history.last_mut() {
+        Some(l) if l.date == date => *l = snap,
+        _ => d.portfolio_history.push(snap),
+    }
+    let n = d.portfolio_history.len();
+    if n > 3660 {
+        d.portfolio_history.drain(0..n - 3660);
+    }
+    store.save(&mut d);
 }
 
 #[derive(Deserialize)]
@@ -567,8 +969,8 @@ struct NewsQ {
     #[serde(default)]
     lang: Option<String>,
 }
-async fn get_news(State(st): State<AppState>, Query(q): Query<NewsQ>) -> Json<Value> {
-    let watch: Vec<(String, Vec<String>)> = st.store.data.read().await.watchlist.iter().map(|w| (w.symbol.clone(), news::keys_for(&w.symbol, &w.name))).collect();
+async fn get_news(State(st): State<AppState>, Extension(me): Extension<Me>, Query(q): Query<NewsQ>) -> Json<Value> {
+    let watch: Vec<(String, Vec<String>)> = me.store.data.read().await.watchlist.iter().map(|w| (w.symbol.clone(), news::keys_for(&w.symbol, &w.name))).collect();
     let days = q.days.unwrap_or(7).clamp(1, 14);
     let tz = q.tz.unwrap_or(60).clamp(-14 * 60, 14 * 60) * 60;
     let mut items = st.news.items.lock().unwrap().clone();
@@ -580,22 +982,22 @@ async fn get_news(State(st): State<AppState>, Query(q): Query<NewsQ>) -> Json<Va
     Json(json!({ "days": digest, "sources": status }))
 }
 
-async fn get_note(State(st): State<AppState>, Query(q): Query<SymQ>) -> Json<Value> {
-    let d = st.store.data.read().await;
+async fn get_note(Extension(me): Extension<Me>, Query(q): Query<SymQ>) -> Json<Value> {
+    let d = me.store.data.read().await;
     Json(json!({ "text": d.notes.get(&q.symbol).cloned().unwrap_or_default() }))
 }
 #[derive(Deserialize)]
 struct NoteBody {
     text: String,
 }
-async fn put_note(State(st): State<AppState>, Query(q): Query<SymQ>, Json(b): Json<NoteBody>) -> Json<Value> {
-    let mut d = st.store.data.write().await;
+async fn put_note(Extension(me): Extension<Me>, Query(q): Query<SymQ>, Json(b): Json<NoteBody>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
     if b.text.trim().is_empty() {
         d.notes.remove(&q.symbol);
     } else {
         d.notes.insert(q.symbol, b.text.chars().take(20000).collect());
     }
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Json(json!({ "ok": true }))
 }
 
@@ -604,24 +1006,24 @@ async fn put_note(State(st): State<AppState>, Query(q): Query<SymQ>, Json(b): Js
 struct SymQ {
     symbol: String,
 }
-async fn get_drawings(State(st): State<AppState>, Query(q): Query<SymQ>) -> Json<Value> {
-    let d = st.store.data.read().await;
+async fn get_drawings(Extension(me): Extension<Me>, Query(q): Query<SymQ>) -> Json<Value> {
+    let d = me.store.data.read().await;
     Json(d.drawings.get(&q.symbol).cloned().unwrap_or(json!([])))
 }
-async fn put_drawings(State(st): State<AppState>, Query(q): Query<SymQ>, Json(v): Json<Value>) -> Json<Value> {
-    let mut d = st.store.data.write().await;
+async fn put_drawings(Extension(me): Extension<Me>, Query(q): Query<SymQ>, Json(v): Json<Value>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
     if v.as_array().map(|a| a.is_empty()).unwrap_or(true) {
         d.drawings.remove(&q.symbol);
     } else {
         d.drawings.insert(q.symbol, v);
     }
-    st.store.save(&mut d);
+    me.store.save(&mut d);
     Json(json!({ "ok": true }))
 }
 
 // -------------------------------------------------------------------- Telegram
-async fn get_telegram(State(st): State<AppState>) -> Json<Value> {
-    let d = st.store.data.read().await;
+async fn get_telegram(Extension(me): Extension<Me>) -> Json<Value> {
+    let d = me.store.data.read().await;
     let t = &d.telegram;
     let ch: Vec<char> = t.token.chars().collect();
     let hint = if ch.len() > 10 { format!("{}…{}", ch[..6].iter().collect::<String>(), ch[ch.len() - 4..].iter().collect::<String>()) } else { String::new() };
@@ -634,9 +1036,9 @@ struct TgPut {
     chat_id: Option<String>,
     lang: Option<String>,
 }
-async fn put_telegram(State(st): State<AppState>, Json(p): Json<TgPut>) -> Json<Value> {
+async fn put_telegram(Extension(me): Extension<Me>, Json(p): Json<TgPut>) -> Json<Value> {
     {
-        let mut d = st.store.data.write().await;
+        let mut d = me.store.data.write().await;
         // format d'un jeton Telegram : chiffres, deux-points, lettres/chiffres/_/- (il est placé dans une adresse)
         if let Some(t) = p.token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
             if t.len() <= 100 && t.contains(':') && t.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
@@ -651,13 +1053,13 @@ async fn put_telegram(State(st): State<AppState>, Json(p): Json<TgPut>) -> Json<
         if let Some(l) = p.lang.filter(|l| l == "fr" || l == "en") {
             d.telegram.lang = l;
         }
-        st.store.save(&mut d);
+        me.store.save(&mut d);
     }
-    get_telegram(State(st)).await
+    get_telegram(Extension(me)).await
 }
 
-async fn detect_telegram(State(st): State<AppState>) -> ApiResult {
-    let token = st.store.data.read().await.telegram.token.clone();
+async fn detect_telegram(State(st): State<AppState>, Extension(me): Extension<Me>) -> ApiResult {
+    let token = me.store.data.read().await.telegram.token.clone();
     if token.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "enregistrez d'abord le jeton du bot"));
     }
@@ -680,23 +1082,23 @@ async fn detect_telegram(State(st): State<AppState>) -> ApiResult {
     let id = chat.get("id").map(|i| i.to_string()).unwrap_or_default();
     let name = chat.get("first_name").and_then(|n| n.as_str()).unwrap_or("").to_string();
     {
-        let mut d = st.store.data.write().await;
+        let mut d = me.store.data.write().await;
         d.telegram.chat_id = id.clone();
-        st.store.save(&mut d);
+        me.store.save(&mut d);
     }
     Ok(Json(json!({ "chat_id": id, "name": name })))
 }
 
-async fn test_telegram(State(st): State<AppState>) -> ApiResult {
-    let en = st.store.data.read().await.telegram.lang == "en";
-    send_telegram(&st, if en { "✅ <b>NidPie</b> is connected. Your price alerts will arrive here." } else { "✅ <b>NidPie</b> est bien connecté. Vos alertes de prix arriveront ici." })
+async fn test_telegram(State(st): State<AppState>, Extension(me): Extension<Me>) -> ApiResult {
+    let en = me.store.data.read().await.telegram.lang == "en";
+    send_telegram(&st, &me.store, if en { "✅ <b>NidPie</b> is connected. Your price alerts will arrive here." } else { "✅ <b>NidPie</b> est bien connecté. Vos alertes de prix arriveront ici." })
         .await
         .map(|_| Json(json!({ "ok": true })))
         .map_err(|e| err(StatusCode::BAD_GATEWAY, e))
 }
 
-async fn send_telegram(st: &AppState, text: &str) -> Result<(), String> {
-    let tg = st.store.data.read().await.telegram.clone();
+async fn send_telegram(st: &AppState, store: &Store, text: &str) -> Result<(), String> {
+    let tg = store.data.read().await.telegram.clone();
     if tg.token.is_empty() || tg.chat_id.is_empty() {
         return Err("Telegram n'est pas configuré".into());
     }
@@ -745,80 +1147,87 @@ async fn alarm_loop(st: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(20));
     loop {
         tick.tick().await;
-        let symbols: Vec<String> = {
-            let d = st.store.data.read().await;
-            let mut s: Vec<String> = d.alarms.iter().filter(|a| a.active).map(|a| a.symbol.clone()).collect();
-            s.sort();
-            s.dedup();
-            s
-        };
-        if symbols.is_empty() {
-            continue;
+        for id in user_ids(&st).await {
+            let store = st.spaces.get(&id).await;
+            alarm_for(&st, &store).await;
         }
-        let quotes = st.market.quotes(&symbols).await;
-        let mut fired: Vec<(Alarm, f64, String, f64)> = vec![];
-        {
-            let mut d = st.store.data.write().await;
-            let t = now();
-            for a in d.alarms.iter_mut().filter(|a| a.active) {
-                let Some(q) = quotes.get(&a.symbol) else { continue };
-                let hit = if a.kind == "pct" {
-                    let p = a.pct.unwrap_or(f64::MAX);
-                    match a.direction.as_str() {
-                        "up" => q.change_pct >= p,
-                        "down" => q.change_pct <= -p,
-                        _ => q.change_pct.abs() >= p,
-                    }
-                } else if a.direction == "above" {
-                    q.price >= a.price
-                } else {
-                    q.price <= a.price
-                };
-                if hit {
-                    a.active = false;
-                    a.triggered_at = Some(t);
-                    a.triggered_price = Some(q.price);
-                    fired.push((a.clone(), q.price, q.currency.clone(), q.change_pct));
+    }
+}
+
+async fn alarm_for(st: &AppState, store: &Store) {
+    let symbols: Vec<String> = {
+        let d = store.data.read().await;
+        let mut s: Vec<String> = d.alarms.iter().filter(|a| a.active).map(|a| a.symbol.clone()).collect();
+        s.sort();
+        s.dedup();
+        s
+    };
+    if symbols.is_empty() {
+        return;
+    }
+    let quotes = st.market.quotes(&symbols).await;
+    let mut fired: Vec<(Alarm, f64, String, f64)> = vec![];
+    {
+        let mut d = store.data.write().await;
+        let t = now();
+        for a in d.alarms.iter_mut().filter(|a| a.active) {
+            let Some(q) = quotes.get(&a.symbol) else { continue };
+            let hit = if a.kind == "pct" {
+                let p = a.pct.unwrap_or(f64::MAX);
+                match a.direction.as_str() {
+                    "up" => q.change_pct >= p,
+                    "down" => q.change_pct <= -p,
+                    _ => q.change_pct.abs() >= p,
                 }
-            }
-            if !fired.is_empty() {
-                st.store.save(&mut d);
-            }
-        }
-        let en = st.store.data.read().await.telegram.lang == "en";
-        let mut grouped: HashMap<String, Vec<String>> = HashMap::new();
-        for (a, p, cur, chg) in fired {
-            let c = cur_symbol(&cur);
-            let note = a.note.as_deref().map(|n| format!("\n📝 {}", html(n))).unwrap_or_default();
-            let name = html(&a.name);
-            let msg = if a.kind == "pct" {
-                let arrow = if chg >= 0.0 { "📈" } else { "📉" };
-                if en {
-                    format!("🔔 <b>{}</b> {arrow} moved <b>{:+.2}%</b> (threshold ±{}%)\nCurrent price: {} {c}{note}", name, chg, a.pct.unwrap_or(0.0), fmt_price(p))
-                } else {
-                    format!(
-                        "🔔 <b>{}</b> {arrow} bouge de <b>{:+.2} %</b> (seuil ±{} %)\nPrix actuel : {} {c}{note}",
-                        name, chg, a.pct.unwrap_or(0.0), fmt_price(p)
-                    )
-                }
+            } else if a.direction == "above" {
+                q.price >= a.price
             } else {
-                let verb = match (en, a.direction == "above") {
-                    (true, true) => "📈 went above",
-                    (true, false) => "📉 fell below",
-                    (false, true) => "📈 a dépassé",
-                    (false, false) => "📉 est passé sous",
-                };
-                let label = if en { "Current price:" } else { "Prix actuel :" };
-                format!("🔔 <b>{}</b> {verb} <b>{} {c}</b>\n{label} {} {c}{note}", name, fmt_price(a.price), fmt_price(p))
+                q.price <= a.price
             };
-            println!("[alarme] {} {} {}", a.symbol, a.direction, a.price);
-            grouped.entry(a.symbol.clone()).or_default().push(msg);
+            if hit {
+                a.active = false;
+                a.triggered_at = Some(t);
+                a.triggered_price = Some(q.price);
+                fired.push((a.clone(), q.price, q.currency.clone(), q.change_pct));
+            }
         }
-        for msgs in grouped.values() {
-            for m in msgs {
-                if let Err(e) = send_telegram(&st, m).await {
-                    println!("[telegram] {e}");
-                }
+        if !fired.is_empty() {
+            store.save(&mut d);
+        }
+    }
+    let en = store.data.read().await.telegram.lang == "en";
+    let mut grouped: HashMap<String, Vec<String>> = HashMap::new();
+    for (a, p, cur, chg) in fired {
+        let c = cur_symbol(&cur);
+        let note = a.note.as_deref().map(|n| format!("\n📝 {}", html(n))).unwrap_or_default();
+        let name = html(&a.name);
+        let msg = if a.kind == "pct" {
+            let arrow = if chg >= 0.0 { "📈" } else { "📉" };
+            if en {
+                format!("🔔 <b>{}</b> {arrow} moved <b>{:+.2}%</b> (threshold ±{}%)\nCurrent price: {} {c}{note}", name, chg, a.pct.unwrap_or(0.0), fmt_price(p))
+            } else {
+                format!(
+                    "🔔 <b>{}</b> {arrow} bouge de <b>{:+.2} %</b> (seuil ±{} %)\nPrix actuel : {} {c}{note}",
+                    name, chg, a.pct.unwrap_or(0.0), fmt_price(p)
+                )
+            }
+        } else {
+            let verb = match (en, a.direction == "above") {
+                (true, true) => "📈 went above",
+                (true, false) => "📉 fell below",
+                (false, true) => "📈 a dépassé",
+                (false, false) => "📉 est passé sous",
+            };
+            let label = if en { "Current price:" } else { "Prix actuel :" };
+            format!("🔔 <b>{}</b> {verb} <b>{} {c}</b>\n{label} {} {c}{note}", name, fmt_price(a.price), fmt_price(p))
+        };
+        println!("[alarme] {} {} {}", a.symbol, a.direction, a.price);
+        grouped.entry(a.symbol.clone()).or_default().push(msg);
+    }
+    for msgs in grouped.values() {
+        for m in msgs {
+            if let Err(e) = send_telegram(st, store, m).await {
+                println!("[telegram] {e}");
             }
         }
     }
@@ -826,6 +1235,26 @@ async fn alarm_loop(st: AppState) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn comptes() {
+        assert!(crate::accounts::valid_username("marie.d-2"));
+        assert!(!crate::accounts::valid_username("ab"));
+        assert!(!crate::accounts::valid_username("../owner"));
+        assert!(!crate::accounts::valid_username("é tienne"));
+        assert!(crate::accounts::valid_password("12345678"));
+        assert!(!crate::accounts::valid_password("1234567"));
+        let h = crate::accounts::hash_password("correct horse");
+        assert!(h.starts_with("$argon2id$"));
+        assert!(crate::accounts::check_password("correct horse", &h));
+        assert!(!crate::accounts::check_password("wrong horse", &h));
+        assert!(!crate::accounts::check_password("", ""), "un compte sans mot de passe ne s'ouvre jamais par mot de passe");
+        let t = crate::accounts::random_token();
+        assert_eq!(t.len(), 64);
+        assert_ne!(t, crate::accounts::random_token());
+        assert_eq!(crate::accounts::token_hash(&t).len(), 64);
+        assert_ne!(crate::accounts::token_hash(&t), t);
+    }
+
     #[test]
     fn achats_dca() {
         use crate::store::Op;

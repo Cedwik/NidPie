@@ -83,6 +83,52 @@ final class Api {
         return h;
     }
 
+    /** Résultat d'une connexion par identifiant : jeton, ou erreur. */
+    static final class Login {
+        String token;
+        int status = UNREACHABLE; // OK, UNREACHABLE ou BAD_CODE (identifiant / mot de passe refusé)
+        String error = "";
+    }
+
+    /** Connexion par identifiant et mot de passe : le serveur renvoie un jeton qui remplace le code. */
+    static Login login(String base, String user, String pass, int timeoutMs) {
+        Login r = new Login();
+        if (base.isEmpty()) return r;
+        try {
+            HttpURLConnection h = (HttpURLConnection) new URL(base + "/api/account/login").openConnection();
+            h.setConnectTimeout(timeoutMs);
+            h.setReadTimeout(timeoutMs * 3);
+            h.setRequestMethod("POST");
+            h.setDoOutput(true);
+            h.setRequestProperty("Content-Type", "application/json");
+            JSONObject body = new JSONObject();
+            body.put("username", user);
+            body.put("password", pass);
+            body.put("device", "Android " + android.os.Build.MODEL);
+            h.getOutputStream().write(body.toString().getBytes("UTF-8"));
+            int s = h.getResponseCode();
+            InputStream in = s < 400 ? h.getInputStream() : h.getErrorStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (in != null) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            h.disconnect();
+            JSONObject j = out.size() > 0 ? new JSONObject(out.toString("UTF-8")) : new JSONObject();
+            if (s == 200 && j.optString("token").length() == 64) {
+                r.token = j.getString("token");
+                r.status = OK;
+            } else if (s == 401 || s == 429) {
+                r.status = BAD_CODE;
+                r.error = j.optString("error");
+            }
+        } catch (Exception e) {
+            r.status = UNREACHABLE;
+        }
+        return r;
+    }
+
     static String get(String base, String path, String code) throws Exception {
         HttpURLConnection h = open(base + path, code, 6000);
         try {

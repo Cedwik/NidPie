@@ -134,16 +134,47 @@ if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(nu
 if (IN_APP) document.body.classList.add('in-app');
 
 // ============================================================ connexion
-function showLogin() { $('#app').hidden = true; $('#login').hidden = false; $('#loginCode').focus(); }
+// trois façons d'entrer : identifiant + mot de passe, création de compte, ou code d'accès du serveur (propriétaire)
+let loginMode = store.get('login_mode', 'login');
+function setLoginMode(m) {
+  loginMode = m; $('#loginErr').textContent = '';
+  $$('#loginSeg button').forEach((b) => b.classList.toggle('active', b.dataset.m === m));
+  $$('.login-fields').forEach((f) => { f.hidden = !f.dataset.for.split(' ').includes(m); });
+  $('#loginPass').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
+  $('#loginGo').textContent = t(m === 'signup' ? 'Créer mon compte' : m === 'code' ? 'Entrer' : 'Se connecter');
+  (m === 'code' ? $('#loginCode') : $('#loginUser')).focus();
+}
+async function showLogin() {
+  $('#app').hidden = true; $('#login').hidden = false;
+  try { const c = await (await fetch('api/account/config')).json(); $('#signupTab').hidden = !c.open_signup; if (!c.open_signup && loginMode === 'signup') loginMode = 'login'; } catch {}
+  setLoginMode(loginMode);
+}
+$('#loginSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) setLoginMode(b.dataset.m); });
+async function enterWith(token) {
+  CODE = token;
+  const r = await api('/auth/check'); S.version = r.version; S.buildDate = r.build_date;
+  store.set('code', CODE); store.set('login_mode', loginMode);
+  $('#login').hidden = true; $('#loginPass').value = ''; $('#loginPass2').value = ''; $('#loginCode').value = '';
+  start();
+}
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  CODE = $('#loginCode').value.trim();
+  const err = (m) => { $('#loginErr').textContent = m; };
   try {
-    const r = await api('/auth/check'); S.version = r.version; S.buildDate = r.build_date;
-    store.set('code', CODE);
-    $('#login').hidden = true;
-    start();
-  } catch { $('#loginErr').textContent = 'Code incorrect.'; }
+    if (loginMode === 'code') {
+      CODE = $('#loginCode').value.trim();
+      try { await enterWith(CODE); } catch { err(t('Code incorrect.')); }
+      return;
+    }
+    const username = $('#loginUser').value.trim(), password = $('#loginPass').value;
+    if (!username || !password) return err(t('Indiquez votre identifiant et votre mot de passe.'));
+    if (loginMode === 'signup' && password !== $('#loginPass2').value) return err(t('Les deux mots de passe ne sont pas identiques.'));
+    $('#loginGo').disabled = true;
+    const r = await fetch('api/account/' + (loginMode === 'signup' ? 'register' : 'login'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, device: navigator.userAgent.includes('Android') ? 'Android' : 'Navigateur' }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return err(t(d.error || 'Erreur ' + r.status));
+    await enterWith(d.token);
+  } catch (x) { err(x.message); } finally { $('#loginGo').disabled = false; }
 });
 
 // ============================================================ graphique
@@ -1068,7 +1099,7 @@ async function openSettings() {
   renderThemeUI();
   checkVersion();
   settingsDlg.showModal();
-  refreshTg();
+  refreshTg(); renderAccount(); renderBackups();
 }
 async function refreshTg() {
   try {
@@ -1099,7 +1130,69 @@ $('#hardReload').addEventListener('click', async () => {
   } catch {}
   location.reload();
 });
-$('#logoutBtn').addEventListener('click', () => { store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin(); });
+$('#logoutBtn').addEventListener('click', async () => {
+  try { await api('/account/logout', { method: 'POST' }); } catch {}
+  store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin();
+});
+$('#logoutAllBtn').addEventListener('click', async () => {
+  if (!confirm(t('Déconnecter tous vos appareils ? Il faudra vous reconnecter partout, y compris ici.'))) return;
+  try { await api('/account/logout-all', { method: 'POST' }); } catch {}
+  store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin();
+});
+// ---------- mon compte
+async function renderAccount() {
+  let a; try { a = await api('/account'); } catch { return; }
+  S.account = a;
+  const box = $('#accBox');
+  const who = a.user ? t('Connecté en tant que {0}', a.user) : t('Propriétaire du serveur (code d\'accès)');
+  box.innerHTML = `<p><b>${esc(who)}</b>${a.owner ? ` <span class="plat-tag">${esc(t('propriétaire'))}</span>` : ''}</p>
+    ${a.owner && !a.user ? `<p class="small dim">${esc(t('Choisissez un identifiant et un mot de passe pour vous connecter sans le code, sur le site comme dans les applis.'))}</p>` : ''}
+    <form id="accPwForm" class="acc-form">
+      ${a.owner && !a.user ? `<input id="accUser" autocomplete="username" autocapitalize="none" maxlength="32" placeholder="${esc(t('Identifiant'))}">` : ''}
+      ${a.has_password ? `<input id="accCur" type="password" autocomplete="current-password" maxlength="200" placeholder="${esc(t('Mot de passe actuel'))}">` : ''}
+      <input id="accNew" type="password" autocomplete="new-password" maxlength="200" placeholder="${esc(t(a.has_password ? 'Nouveau mot de passe' : 'Mot de passe (8 caractères ou plus)'))}">
+      <button class="btn" type="submit">${esc(t(a.owner && !a.user ? 'Créer mon identifiant' : 'Changer le mot de passe'))}</button>
+    </form>
+    ${a.owner ? `<label class="chk"><input type="checkbox" id="accSignup" ${a.open_signup ? 'checked' : ''}> ${esc(t('Inscriptions ouvertes'))} <span class="small dim">(${esc(t('{0} comptes sur ce serveur', a.users))})</span></label>` : ''}
+    ${a.owner ? '' : `<button class="btn ghost danger" id="accDelete" type="button">${esc(t('Supprimer mon compte'))}</button>`}`;
+  $('#accPwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = { new: $('#accNew').value, current: $('#accCur')?.value || '', username: $('#accUser')?.value.trim() || undefined };
+    try { await api('/account/password', { method: 'POST', body }); toast(t('Enregistré ✓')); renderAccount(); } catch (x) { toast('⚠ ' + esc(t(x.message))); }
+  });
+  $('#accSignup')?.addEventListener('change', async (e) => { try { await api('/account/settings', { method: 'PUT', body: { open_signup: e.target.checked } }); toast(t('Enregistré ✓')); } catch (x) { toast('⚠ ' + esc(x.message)); } });
+  $('#accDelete')?.addEventListener('click', async () => {
+    const pw = prompt(t('Pour supprimer définitivement votre compte et toutes ses données, entrez votre mot de passe :'));
+    if (!pw) return;
+    try { await api('/account', { method: 'DELETE', body: { password: pw } }); store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin(); } catch (x) { toast('⚠ ' + esc(t(x.message))); }
+  });
+}
+// ---------- sauvegardes
+$('#bkDownload').addEventListener('click', async () => {
+  try {
+    const r = await fetch('api/backup', { headers: { 'X-Vigie-Code': CODE } });
+    if (!r.ok) throw new Error('Erreur ' + r.status);
+    const blob = await r.blob(), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `nidpie-sauvegarde-${todayKey()}.json`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (x) { toast('⚠ ' + esc(x.message)); }
+});
+$('#bkFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!confirm(t('Remplacer toutes les données de votre compte par celles de « {0} » ? L\'état actuel est gardé dans les sauvegardes automatiques.', f.name))) return;
+  try { const txt = await f.text(); JSON.parse(txt); await api('/restore', { method: 'POST', body: txt }); toast(t('Sauvegarde restaurée ✓')); setTimeout(() => location.reload(), 900); }
+  catch (x) { toast('⚠ ' + esc(t(x instanceof SyntaxError ? 'ce fichier n\'est pas une sauvegarde NidPie valide' : x.message))); }
+});
+async function renderBackups() {
+  let list = []; try { list = await api('/backups'); } catch {}
+  const label = (n) => { const m = n.match(/^(avant-restauration-)?(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2}))?/); if (!m) return n; const d = new Date(+m[2], +m[3] - 1, +m[4], +(m[5] || 0), +(m[6] || 0)); return (m[1] ? t('Avant restauration') + ' · ' : '') + d.toLocaleDateString(LOC, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) + (m[5] ? ' ' + m[5] + ':' + m[6] : ''); };
+  $('#bkList').innerHTML = list.length ? list.map((b) => `<li><span>${esc(label(b.name))}</span><button class="btn tiny" data-bk="${esc(b.name)}">${esc(t('Restaurer'))}</button></li>`).join('') : `<li class="dim small">${esc(t('Aucune pour l\'instant : la première est faite dans les heures qui suivent.'))}</li>`;
+}
+$('#bkList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-bk]'); if (!b) return;
+  if (!confirm(t('Revenir à cette sauvegarde ? L\'état actuel est gardé juste avant, au cas où.'))) return;
+  try { await api(`/backups/${encodeURIComponent(b.dataset.bk)}/restore`, { method: 'POST' }); toast(t('Sauvegarde restaurée ✓')); setTimeout(() => location.reload(), 900); } catch (x) { toast('⚠ ' + esc(x.message)); }
+});
 settingsDlg.addEventListener('close', () => { if (mobile()) setView('chart'); });
 
 // fermeture des dialogues

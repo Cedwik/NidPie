@@ -3,17 +3,17 @@
     <string name="app_name">NidPie</string>
     <string name="widget_label">NidPie, favoris</string>
     <string name="setup_title">Connexion au serveur</string>
-    <string name="setup_intro">Indiquez l\'adresse de votre serveur NidPie et votre code d\'accès. Ils sont gardés uniquement sur ce téléphone.</string>
+    <string name="setup_intro">Indiquez l\'adresse de votre serveur NidPie, puis votre identifiant et votre mot de passe (ou le code d\'accès du serveur). Ils sont gardés uniquement sur ce téléphone.</string>
     <string name="label_local">Adresse à la maison</string>
     <string name="hint_local">http://192.168.1.50:8420</string>
     <string name="label_remote">Adresse depuis l\'extérieur (facultatif)</string>
     <string name="hint_remote">https://zima.votre-reseau.ts.net</string>
     <string name="help_remote">Par exemple votre adresse Tailscale. L\'appli essaie d\'abord la maison, puis celle-ci.</string>
-    <string name="label_code">Code d\'accès</string>
+    <string name="label_code">Ou code d\'accès du serveur (propriétaire)</string>
     <string name="save">Tester et enregistrer</string>
     <string name="testing">Test de la connexion…</string>
     <string name="err_local">Indiquez au moins l\'adresse à la maison.</string>
-    <string name="err_code">Indiquez votre code d\'accès.</string>
+    <string name="err_code">Indiquez votre identifiant et votre mot de passe, ou le code d\'accès.</string>
     <string name="err_unreachable">Aucune adresse ne répond. Vérifiez l\'adresse et que le Zima est allumé.</string>
     <string name="err_badcode">Le serveur répond, mais le code d\'accès est refusé.</string>
     <string name="loading">Connexion à NidPie…</string>
@@ -27,4 +27,8 @@
     <string name="refresh">Actualiser</string>
     <string name="shortcut_setup">Connexion</string>
     <string name="updated_at">Dernière mise à jour : %1$s</string>
+    <string name="label_user">Identifiant</string>
+    <string name="label_pass">Mot de passe</string>
+    <string name="err_pass">Indiquez votre mot de passe.</string>
+    <string name="err_badlogin">Identifiant ou mot de passe incorrect.</string>
 </resources>

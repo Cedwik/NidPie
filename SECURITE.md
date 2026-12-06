@@ -56,12 +56,33 @@ Vérifications sans problème :
 - Le déclenchement de la construction est sûr : uniquement `push` sur `main` et lancement manuel, jamais par une demande de fusion extérieure.
 - `cargo audit` : **aucune vulnérabilité connue** dans les dépendances. Seulement des avertissements « non maintenue » (chrono ; et pour NidPieBar ttf-parser et zbus, utilisés uniquement sous Linux), sans faille associée.
 
+## Troisième passage : comptes et sauvegardes (décembre 2026)
+
+Ajout des comptes avec inscription libre et des sauvegardes. Mesures prises :
+
+- **Mots de passe** : jamais enregistrés en clair, seulement leur empreinte **argon2id** (sel aléatoire). Au moins 8 caractères.
+- **Sessions** : jeton aléatoire de 32 octets (générateur du système). Le serveur n'en garde que l'empreinte SHA-256 : un vol du fichier `accounts.json` ne permet pas de se connecter. Une session inutilisée pendant 180 jours expire ; 20 sessions au plus par compte.
+- **Changement de mot de passe** : déconnecte tous les autres appareils du compte. Bouton « Déconnecter tous mes appareils » dans les réglages.
+- **Force brute** : les essais de mot de passe ratés comptent dans le même blocage progressif par adresse IP que le code d'accès (15 min, puis 30 min… jusqu'à 24 h). Testé : la 10e erreur bloque, même avec le bon mot de passe ensuite.
+- **Énumération des comptes** : un identifiant inconnu fait le même calcul argon2 qu'un vrai, la réponse ne révèle pas s'il existe.
+- **Abus d'inscription** : au plus 5 inscriptions par heure et par adresse IP, 500 comptes au maximum, et le propriétaire peut fermer les inscriptions.
+- **Déni de service** : au plus 4 calculs argon2 en même temps, pour qu'un afflux de connexions ne puisse pas épuiser la mémoire du Zima.
+- **Séparation des données** : chaque compte a son propre fichier (`users/<identifiant interne>.json`, droits 600). L'identifiant interne est généré par le serveur et nettoyé (lettres et chiffres seulement) avant d'en faire un nom de fichier. Testé : un compte ne voit ni ne modifie le portefeuille d'un autre.
+- **Propriétaire** : le code d'accès du serveur ouvre toujours le compte du propriétaire, dont les données restent dans l'ancien `vigie.json`, sans migration. Seul le propriétaire peut ouvrir ou fermer les inscriptions, et son compte ne peut pas être supprimé.
+- **Restauration** : le fichier est entièrement vérifié avant d'être appliqué, et l'état actuel est gardé juste avant (« avant-restauration »). Le code d'accès du serveur ne vient jamais d'un fichier restauré. Les noms de sauvegardes automatiques sont filtrés (pas de `../`).
+- **Sauvegardes automatiques** : une par jour et par compte, gardées 30 jours dans `backups/`, droits 600, sans le code d'accès.
+- La vérification du nom d'hôte (anti « DNS rebinding ») s'applique aussi à la connexion et à l'inscription.
+
+Tests automatiques ajoutés : `comptes` (identifiants, mots de passe, jetons) et `achats_dca`.
+
 ## Risques restants (choix assumés ou à votre charge)
 
 1. **HTTP en clair sur le réseau local** : le code d'accès circule en clair sur votre Wi-Fi. Hors de chez vous, utilisez l'adresse HTTPS de Tailscale (`tailscale serve`). **N'ouvrez jamais le port 8420 sur votre box.**
 2. **Watchtower** a accès à Docker, ce qui équivaut à un accès administrateur du Zima, et installe automatiquement ce qui est publié depuis GitHub. **Protégez votre compte GitHub par la double authentification.**
 3. Derrière `tailscale serve` ou un proxy, tous les visiteurs partagent la même adresse IP vue par le serveur : un blocage les touche tous.
-4. **Un seul code pour tout** (pas de comptes séparés). Choisissez un code d'au moins 8 caractères.
-5. **NidPieBar** garde le code en clair dans `%APPDATA%\VigieBar\config.json`, lisible uniquement par votre session Windows.
+4. **Le code d'accès ouvre le compte du propriétaire.** Choisissez-le d'au moins 8 caractères, ou ne l'utilisez plus une fois votre identifiant créé.
+8. **Inscription libre** : toute personne qui peut joindre le serveur peut créer un compte. Fermez les inscriptions dans les réglages si vous n'en avez pas besoin, surtout le jour où le site sera public.
+9. Le fichier de sauvegarde téléchargé contient vos données (et votre jeton Telegram s'il est configuré) : gardez-le en lieu sûr.
+5. **NidPieBar** garde le code (ou le jeton de session) en clair dans `%APPDATA%\VigieBar\config.json`, lisible uniquement par votre session Windows.
 6. L'**ancienne clé Android** reste lisible dans l'historique Git : désinstallez toute version de NidPie.apk antérieure à cet audit.
 7. Les images Docker de base (`rust`, `debian`) ne sont pas épinglées par empreinte. Elles viennent des images officielles et sont mises à jour à chaque construction.

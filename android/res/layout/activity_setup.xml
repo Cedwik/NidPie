@@ -52,6 +52,20 @@
             android:textColor="@color/text_dim"
             android:textSize="12sp" />
 
+        <TextView style="@style/Label" android:layout_marginTop="16dp" android:text="@string/label_user" />
+        <EditText
+            android:id="@+id/user"
+            style="@style/Field"
+            android:inputType="textNoSuggestions"
+            android:autofillHints="username" />
+
+        <TextView style="@style/Label" android:layout_marginTop="16dp" android:text="@string/label_pass" />
+        <EditText
+            android:id="@+id/pass"
+            style="@style/Field"
+            android:inputType="textPassword"
+            android:autofillHints="password" />
+
         <TextView style="@style/Label" android:layout_marginTop="16dp" android:text="@string/label_code" />
         <EditText
             android:id="@+id/code"

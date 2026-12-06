@@ -22,9 +22,24 @@
   <form id="loginForm" class="login-card">
     <div class="logo-big"><img src="icons/icon-192.png" alt=""></div>
     <h1>NidPie</h1>
-    <p class="dim">Entrez votre code d'accès</p>
-    <input id="loginCode" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Code" autofocus>
-    <button class="btn primary" type="submit">Entrer</button>
+    <div class="seg login-seg" id="loginSeg">
+      <button type="button" data-m="login" class="active">Se connecter</button>
+      <button type="button" data-m="signup" id="signupTab">Créer un compte</button>
+      <button type="button" data-m="code">Code d'accès</button>
+    </div>
+    <div class="login-fields" data-for="login signup">
+      <input id="loginUser" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Identifiant" maxlength="32">
+      <input id="loginPass" type="password" autocomplete="current-password" placeholder="Mot de passe" maxlength="200">
+    </div>
+    <div class="login-fields" data-for="signup" hidden>
+      <input id="loginPass2" type="password" autocomplete="new-password" placeholder="Confirmer le mot de passe" maxlength="200">
+      <p class="small dim">Identifiant : 3 à 32 caractères (lettres, chiffres, . _ -). Mot de passe : au moins 8 caractères.</p>
+    </div>
+    <div class="login-fields" data-for="code" hidden>
+      <p class="small dim">Le code d'accès du serveur ouvre le compte du propriétaire.</p>
+      <input id="loginCode" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Code">
+    </div>
+    <button class="btn primary" type="submit" id="loginGo">Se connecter</button>
     <p id="loginErr" class="err"></p>
   </form>
 </div>
@@ -247,8 +262,23 @@
     <p class="small dim">Si une mise à jour ne s'affiche pas (ancien logo, bouton sans effet), rechargez tout le site :</p>
     <div class="row"><button id="hardReload" class="btn">Recharger complètement</button></div>
 
+    <h3>Mon compte</h3>
+    <div id="accBox" class="acc-box"></div>
+
+    <h3>Sauvegarde</h3>
+    <p class="small dim">Toutes les données de votre compte : liste, alarmes, portefeuille et achats, notes, plateformes, dessins. Le serveur en garde aussi une copie automatique chaque jour pendant 30 jours.</p>
+    <div class="row wrap">
+      <button id="bkDownload" class="btn">⬇ Télécharger une sauvegarde</button>
+      <label class="btn" for="bkFile">⬆ Restaurer un fichier</label>
+      <input type="file" id="bkFile" accept="application/json,.json" hidden>
+    </div>
+    <details class="bk-auto"><summary>Sauvegardes automatiques du serveur</summary><ul id="bkList" class="bk-list"></ul></details>
+
     <h3>Session</h3>
-    <button id="logoutBtn" class="btn ghost">Se déconnecter de cet appareil</button>
+    <div class="row wrap">
+      <button id="logoutBtn" class="btn ghost">Se déconnecter de cet appareil</button>
+      <button id="logoutAllBtn" class="btn ghost">Déconnecter tous mes appareils</button>
+    </div>
   </div>
 </dialog>
 

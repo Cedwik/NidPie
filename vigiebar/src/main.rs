@@ -27,8 +27,12 @@ fn yes() -> bool {
 struct Config {
     #[serde(default)]
     server_url: String,
+    /// code d'accès du serveur, ou jeton de session obtenu avec l'identifiant et le mot de passe
     #[serde(default)]
     code: String,
+    /// identifiant du compte (vide = connexion par code d'accès)
+    #[serde(default)]
+    user: String,
     /// Symboles affichés dans le bandeau (vide = les 2 premiers de la liste de suivi)
     #[serde(default)]
     bar_symbols: Vec<String>,
@@ -139,6 +143,22 @@ fn api(ag: &ureq::Agent, c: &Config, method: &str, path: &str, body: Option<Valu
     match res {
         Ok(mut r) => r.body_mut().read_json::<Value>().map_err(|e| e.to_string()),
         Err(ureq::Error::StatusCode(401)) => Err(tr("Code d'accès refusé").into()),
+        Err(ureq::Error::StatusCode(s)) => Err(tr("Erreur serveur {}").replace("{}", &s.to_string())),
+        Err(e) => Err(tr("Serveur injoignable ({})").replace("{}", &e.to_string())),
+    }
+}
+
+/// Connexion par identifiant : le serveur renvoie un jeton de session, gardé à la place du code.
+fn login(ag: &ureq::Agent, c: &Config, user: &str, pass: &str) -> Result<String, String> {
+    let url = format!("{}/api/account/login", base(c));
+    let body = serde_json::json!({ "username": user, "password": pass, "device": "NidPieBar (Windows)" });
+    match ag.post(&url).send_json(body) {
+        Ok(mut r) => {
+            let v = r.body_mut().read_json::<Value>().map_err(|e| e.to_string())?;
+            v.get("token").and_then(|t| t.as_str()).filter(|t| t.len() == 64).map(|t| t.to_string()).ok_or_else(|| tr("Réponse inattendue du serveur").to_string())
+        }
+        Err(ureq::Error::StatusCode(401)) => Err(tr("Identifiant ou mot de passe incorrect").into()),
+        Err(ureq::Error::StatusCode(429)) => Err(tr("Trop d'essais : réessayez plus tard").into()),
         Err(ureq::Error::StatusCode(s)) => Err(tr("Erreur serveur {}").replace("{}", &s.to_string())),
         Err(e) => Err(tr("Serveur injoignable ({})").replace("{}", &e.to_string())),
     }
@@ -293,6 +313,13 @@ fn tr(fr: &str) -> String {
         "L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420" => "Your server address on the Zima, for example http://192.168.1.50:8420",
         "Adresse" => "Address",
         "Code d'accès" => "Access code",
+        "Identifiant" => "Username",
+        "Mot de passe" => "Password",
+        "ou code d'accès" => "or access code",
+        "Le code d'accès du serveur ouvre le compte du propriétaire." => "The server access code opens the owner's account.",
+        "Identifiant ou mot de passe incorrect" => "Wrong username or password",
+        "Trop d'essais : réessayez plus tard" => "Too many attempts: try again later",
+        "Réponse inattendue du serveur" => "Unexpected server response",
         "Tester et enregistrer" => "Test and save",
         "Connexion…" => "Connecting…",
         "Connecté au serveur ✔" => "Connected to the server ✔",
@@ -483,6 +510,8 @@ struct VigieApp {
     f_note: String,
     f_url: String,
     f_code: String,
+    f_user: String,
+    f_pass: String,
     msg: Arc<Mutex<String>>,
 }
 
@@ -491,7 +520,9 @@ impl VigieApp {
         setup_style(&cc.egui_ctx);
         let cfg = load_config();
         let first_run = cfg.server_url.is_empty();
-        let (f_url, f_code) = (cfg.server_url.clone(), cfg.code.clone());
+        // un jeton de session (64 caractères hexadécimaux) n'est pas montré comme code d'accès
+        let is_token = cfg.code.len() == 64 && cfg.code.chars().all(|c| c.is_ascii_hexdigit());
+        let (f_url, f_code, f_user) = (cfg.server_url.clone(), if is_token { String::new() } else { cfg.code.clone() }, cfg.user.clone());
         let cfg = Arc::new(Mutex::new(cfg));
         let sh = Arc::new(Mutex::new(Shared::default()));
 
@@ -537,6 +568,8 @@ impl VigieApp {
             f_note: String::new(),
             f_url,
             f_code,
+            f_user,
+            f_pass: String::new(),
             msg: Arc::new(Mutex::new(String::new())),
         }
     }
@@ -915,22 +948,46 @@ impl VigieApp {
             ui.label(tr("Adresse"));
             ui.add(egui::TextEdit::singleline(&mut self.f_url).desired_width(300.0).hint_text("http://192.168.1.50:8420"));
             ui.end_row();
-            ui.label(tr("Code d'accès"));
+            ui.label(tr("Identifiant"));
+            ui.add(egui::TextEdit::singleline(&mut self.f_user).desired_width(150.0));
+            ui.end_row();
+            ui.label(tr("Mot de passe"));
+            ui.add(egui::TextEdit::singleline(&mut self.f_pass).desired_width(150.0).password(true));
+            ui.end_row();
+            ui.label(tr("ou code d'accès"));
             ui.add(egui::TextEdit::singleline(&mut self.f_code).desired_width(150.0).password(true));
             ui.end_row();
         });
+        ui.label(RichText::new(tr("Le code d'accès du serveur ouvre le compte du propriétaire.")).color(DIM).size(11.5));
         ui.horizontal(|ui| {
             if ui.button(RichText::new(tr("Tester et enregistrer")).strong()).clicked() {
-                let test = Config { server_url: self.f_url.trim().to_string(), code: self.f_code.trim().to_string(), ..Default::default() };
+                let user = self.f_user.trim().to_string();
+                let pass = std::mem::take(&mut self.f_pass);
+                let kept = self.cfg.lock().unwrap().clone();
+                // même identifiant sans nouveau mot de passe : on garde le jeton déjà obtenu
+                let code = if !user.is_empty() && pass.is_empty() && self.f_code.trim().is_empty() && kept.user == user { kept.code.clone() } else { self.f_code.trim().to_string() };
+                let mut test = Config { server_url: self.f_url.trim().to_string(), code, user: user.clone(), ..Default::default() };
                 let (cfg, wake, msg) = (self.cfg.clone(), self.wake.clone(), self.msg.clone());
                 *msg.lock().unwrap() = tr("Connexion…").into();
                 std::thread::spawn(move || {
+                    if !user.is_empty() && !pass.is_empty() {
+                        match login(&agent(), &test, &user, &pass) {
+                            Ok(t) => test.code = t,
+                            Err(e) => {
+                                *msg.lock().unwrap() = format!("⚠ {e}");
+                                return;
+                            }
+                        }
+                    } else if user.is_empty() {
+                        test.user.clear();
+                    }
                     let r = api(&agent(), &test, "GET", "/auth/check", None);
                     *msg.lock().unwrap() = match r {
                         Ok(_) => {
                             let mut c = cfg.lock().unwrap();
                             c.server_url = test.server_url.clone();
                             c.code = test.code.clone();
+                            c.user = test.user.clone();
                             save_config(&c);
                             let _ = wake.send(());
                             tr("Connecté au serveur ✔").into()

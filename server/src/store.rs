@@ -222,12 +222,42 @@ pub struct Store {
 impl Store {
     pub fn open(dir: &str) -> Store {
         let _ = std::fs::create_dir_all(dir);
-        let path = PathBuf::from(dir).join("vigie.json");
+        Store::open_file(PathBuf::from(dir).join("vigie.json"))
+    }
+
+    pub fn open_file(path: PathBuf) -> Store {
         let data = std::fs::read_to_string(&path)
             .ok()
             .and_then(|s| serde_json::from_str::<Data>(&s).ok())
             .unwrap_or_default();
         Store { path, data: RwLock::new(data) }
+    }
+
+    /// Copie datée des données dans backups/<compte>/AAAA-MM-JJ.json (une par jour, 30 gardées).
+    pub fn backup(&self, data: &Data, dir: &std::path::Path, name: &str) {
+        let _ = std::fs::create_dir_all(dir);
+        let mut copy = data.clone();
+        copy.access_code.clear();
+        if let Ok(json) = serde_json::to_string(&copy) {
+            let f = dir.join(format!("{name}.json"));
+            if std::fs::write(&f, json).is_ok() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+                }
+            }
+        }
+        // ménage : on garde les 30 plus récentes
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            let mut files: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+            files.sort();
+            if files.len() > 30 {
+                for f in &files[..files.len() - 30] {
+                    let _ = std::fs::remove_file(f);
+                }
+            }
+        }
     }
 
     /// Écrit le fichier de façon atomique (fichier temporaire puis renommage).
@@ -255,4 +285,50 @@ pub fn now() -> i64 {
 pub fn new_id() -> String {
     use rand::Rng;
     format!("{:x}{:04x}", chrono::Utc::now().timestamp_millis(), rand::thread_rng().r#gen::<u16>())
+}
+
+/// Données de chaque compte, ouvertes à la demande. Le propriétaire garde l'ancien fichier vigie.json,
+/// les autres comptes ont users/<identifiant interne>.json.
+pub struct Spaces {
+    dir: PathBuf,
+    map: RwLock<HashMap<String, std::sync::Arc<Store>>>,
+}
+
+impl Spaces {
+    pub fn new(dir: &str, owner: std::sync::Arc<Store>) -> Spaces {
+        let _ = std::fs::create_dir_all(PathBuf::from(dir).join("users"));
+        let mut m = HashMap::new();
+        m.insert(crate::accounts::OWNER.to_string(), owner);
+        Spaces { dir: PathBuf::from(dir), map: RwLock::new(m) }
+    }
+
+    pub async fn get(&self, user: &str) -> std::sync::Arc<Store> {
+        if let Some(s) = self.map.read().await.get(user) {
+            return s.clone();
+        }
+        let mut m = self.map.write().await;
+        m.entry(user.to_string())
+            .or_insert_with(|| {
+                // identifiant interne : uniquement lettres et chiffres (jamais de chemin)
+                let safe: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                std::sync::Arc::new(Store::open_file(self.dir.join("users").join(format!("{safe}.json"))))
+            })
+            .clone()
+    }
+
+    pub fn backups_dir(&self, user: &str) -> PathBuf {
+        let safe: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        self.dir.join("backups").join(safe)
+    }
+
+    /// Supprime les données d'un compte (fichier et sauvegardes).
+    pub async fn remove(&self, user: &str) {
+        if user == crate::accounts::OWNER {
+            return;
+        }
+        if let Some(s) = self.map.write().await.remove(user) {
+            let _ = std::fs::remove_file(&s.path);
+        }
+        let _ = std::fs::remove_dir_all(self.backups_dir(user));
+    }
 }

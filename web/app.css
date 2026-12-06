@@ -654,3 +654,20 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 #privBtn .slash { display: none; }
 #privBtn[aria-pressed="true"] { color: var(--accent); }
 #privBtn[aria-pressed="true"] .slash { display: inline; }
+
+/* connexion et compte */
+.login-seg { width: 100%; display: flex; }
+.login-seg button { flex: 1; font-size: 12.5px; }
+.login-fields { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.login-fields[hidden] { display: none; }
+.login-fields p { margin: 0; text-align: left; }
+.acc-box p { margin: 4px 0; }
+.acc-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.acc-form input { flex: 1 1 180px; }
+.chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.btn.danger { color: var(--down); }
+.row.wrap { flex-wrap: wrap; gap: 8px; }
+.bk-auto { margin-top: 10px; }
+.bk-auto summary { cursor: pointer; font-size: 13px; color: var(--dim); }
+.bk-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 220px; overflow-y: auto; }
+.bk-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--sep); font-size: 13px; }
