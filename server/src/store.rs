@@ -63,6 +63,9 @@ pub struct Position {
     pub cost: Option<f64>,
     #[serde(default)]
     pub note: String,
+    /// où se trouvent les fonds (Ledger, Coinbase, Trade Republic…), facultatif
+    #[serde(default)]
+    pub platform: String,
 }
 
 /// Valeur du portefeuille un jour donné (en euros).

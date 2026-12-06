@@ -1206,18 +1206,41 @@ $('#indBtn').addEventListener('click', () => { renderIndDialog(); $('#indDlg').s
 
 // ============================================================ notes par symbole
 let noteSym = null;
+// liens cliquables dans les notes : seulement http(s) (jamais javascript: ni autre), ouverts dans un nouvel onglet
+const URL_RE = /\b(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+\.[^\s<>"']+)/gi;
+function trimUrl(u) { return u.replace(/[.,;:!?)\]}»]+$/, ''); }
+function linkify(text) {
+  let out = '', last = 0;
+  for (const m of String(text).matchAll(URL_RE)) {
+    const raw = trimUrl(m[0]); const href = /^www\./i.test(raw) ? 'https://' + raw : raw;
+    let ok = false; try { ok = /^https?:$/.test(new URL(href).protocol); } catch {}
+    out += esc(text.slice(last, m.index));
+    out += ok ? `<a class="nlink" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(raw.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : esc(raw);
+    last = m.index + raw.length;
+  }
+  return out + esc(String(text).slice(last));
+}
+function noteLinks(text) {
+  const seen = new Set(), out = [];
+  for (const m of String(text).matchAll(URL_RE)) { const raw = trimUrl(m[0]); if (!seen.has(raw)) { seen.add(raw); out.push(raw); } }
+  return out;
+}
+function renderNoteLinks() {
+  const links = noteLinks($('#notesText').value);
+  $('#notesLinks').innerHTML = links.length ? `<span class="small dim">${esc(t('Liens'))}</span>` + links.map((l) => linkify(l)).join('') : '';
+}
 async function loadNote() {
   noteSym = S.symbol;
   $('#notesSym').innerHTML = `${logoHtml(S.symbol, 'sm')} <b>${esc(shortSym(S.symbol))}</b>`;
   $('#notesStatus').textContent = '';
-  try { const r = await api('/notes?symbol=' + encodeURIComponent(S.symbol)); if (noteSym === S.symbol) { $('#notesText').value = r.text || ''; markNote(); } } catch {}
+  try { const r = await api('/notes?symbol=' + encodeURIComponent(S.symbol)); if (noteSym === S.symbol) { $('#notesText').value = r.text || ''; markNote(); renderNoteLinks(); } } catch {}
 }
 function markNote() { $('#notesBtn').classList.toggle('has-note', !!$('#notesText').value.trim()); }
 const saveNote = debounce(async () => {
   const sym = noteSym, text = $('#notesText').value;
   try { await api('/notes?symbol=' + encodeURIComponent(sym), { method: 'PUT', body: { text } }); $('#notesStatus').textContent = 'Enregistré ✓'; } catch { $('#notesStatus').textContent = '⚠ non enregistré'; }
 }, 700);
-$('#notesText').addEventListener('input', () => { $('#notesStatus').textContent = '…'; markNote(); saveNote(); });
+$('#notesText').addEventListener('input', () => { $('#notesStatus').textContent = '…'; markNote(); renderNoteLinks(); saveNote(); });
 $('#notesBtn').addEventListener('click', () => { if (mobile()) setView('notes'); else showTab('notes'); setTimeout(() => $('#notesText').focus(), 50); });
 
 // ============================================================ portefeuille
@@ -1265,7 +1288,7 @@ function renderPortfolio() {
   ul.innerHTML = rows.map(({ p, q, cur, value, vEur, pnl, pnlPct }, i) => `
     <li class="p-item" data-i="${i}">
       ${logoHtml(p.symbol)}
-      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
+      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + linkify(p.note) : ''}</div></div>
       <div class="right"><div class="w-price">${value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
       <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? fmt(vEur / total * 100, 1) + ' % du total' : '') : `${pnl >= 0 ? '+' : ''}${fmt(pnl, 2)} (${fmtPct(pnlPct)})`}</div></div>
     </li>`).join('');
@@ -1332,6 +1355,13 @@ $('#posSymInput').addEventListener('blur', () => setTimeout(() => { $('#posSymLi
 function autogrow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight + 2, 220) + 'px'; }
 $$('textarea.autogrow').forEach((el) => el.addEventListener('input', () => autogrow(el)));
 
+// plateformes : celles déjà utilisées (les plus fréquentes d'abord) + quelques suggestions courantes
+const PLAT_SUGGEST = ['Ledger', 'Trezor', 'Coinbase', 'Binance', 'Kraken', 'Bitvavo', 'Meria', 'Talisman', 'MetaMask', 'Trade Republic', 'Degiro', 'Bolero', 'Revolut', 'Interactive Brokers', 'Saxo', 'Keytrade'];
+function platforms() {
+  const n = {}; S.positions.forEach((p) => { const k = (p.platform || '').trim(); if (k) n[k] = (n[k] || 0) + 1; });
+  return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
+}
+$('#posPlatChips').addEventListener('click', (e) => { const b = e.target.closest('[data-plat]'); if (b) { $('#posPlat').value = b.dataset.plat; $('#posPlat').dispatchEvent(new Event('input', { bubbles: true })); } });
 function openPosDialog(i = -1) {
   posEdit = i; const p = S.positions[i];
   if (p) setPick(p.symbol, p.name);
@@ -1340,6 +1370,10 @@ function openPosDialog(i = -1) {
   $('#posQty').value = p ? String(p.qty).replace('.', ',') : '';
   $('#posCost').value = p?.cost ? String(p.cost).replace('.', ',') : '';
   $('#posNote').value = p?.note || '';
+  $('#posPlat').value = p?.platform || '';
+  const plats = platforms();
+  $('#posPlatList').innerHTML = [...new Set([...plats, ...PLAT_SUGGEST])].map((x) => `<option value="${esc(x)}">`).join('');
+  $('#posPlatChips').innerHTML = plats.slice(0, 8).map((x) => `<button type="button" class="chip" data-plat="${esc(x)}">${esc(x)}</button>`).join('');
   $('#posTitle').textContent = p ? 'Modifier la position' : 'Nouvelle position';
   $('#posDel').hidden = !p;
   posDlg.showModal();
@@ -1348,7 +1382,7 @@ function openPosDialog(i = -1) {
   $('#posQty').focus();
 }
 $('#addPosBtn').addEventListener('click', () => openPosDialog());
-$('#portList').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) openPosDialog(+li.dataset.i); });
+$('#portList').addEventListener('click', (e) => { if (e.target.closest('a[href]')) return; const li = e.target.closest('[data-i]'); if (li) openPosDialog(+li.dataset.i); });
 $('#posForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const qty = parsePrice($('#posQty').value); if (!(qty > 0)) return toast('Quantité invalide');
@@ -1356,7 +1390,7 @@ $('#posForm').addEventListener('submit', (e) => {
   const sym = $('#posSym').value;
   if (!sym) { $('#posSymErr').textContent = t('Choisissez un symbole dans la liste'); return $('#posSymInput').focus(); }
   const name = pick.name || S.watch.find((w) => w.symbol === sym)?.name || sym;
-  const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty, cost: cost > 0 ? cost : null, note: $('#posNote').value.trim() };
+  const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty, cost: cost > 0 ? cost : null, note: $('#posNote').value.trim(), platform: $('#posPlat').value.trim() };
   if (posEdit >= 0) S.positions[posEdit] = pos; else S.positions.push(pos);
   posDlg.close(); savePortfolio(); refreshQuotes();
 });
@@ -1905,6 +1939,17 @@ function renderDetail() {
         ${withCost.length ? `<div><span>${esc(t('Gain depuis l\'achat'))}</span><b class="${gain >= 0 ? 'up' : 'down'}">${gain >= 0 ? '+' : ''}${fmt(gain, 2)} € (${fmtPct(gain / cost * 100)})</b></div>` : ''}
         <div><span>${esc(t('Positions'))}</span><b>${rows.length}</b></div>
       </div>`;
+    // répartition par plateforme (cliquer filtre le tableau)
+    const byPlat = {};
+    rows.forEach((r) => { const k = r.pos.platform || ''; byPlat[k] = (byPlat[k] || 0) + (r.v || 0); });
+    const platKeys = Object.keys(byPlat).sort((a, b) => byPlat[b] - byPlat[a]);
+    if (S.platFilter != null && !(S.platFilter in byPlat)) S.platFilter = null;
+    const platBar = platKeys.length > 1 || platKeys[0] ? `<div class="plat-bar"><span class="small dim">${esc(t('Par plateforme'))}</span>
+        ${platKeys.map((k) => `<button class="plat-pill ${S.platFilter === k ? 'active' : ''}" data-hact="platf" data-v="${esc(k)}"><b>${esc(k || t('Non précisée'))}</b> ${fmt(byPlat[k], 0)} € <small>${total ? fmt(byPlat[k] / total * 100, 0) + ' %' : ''}</small></button>`).join('')}
+        ${S.platFilter != null ? `<button class="btn tiny" data-hact="platf" data-v="__all">✕ ${esc(t('Tout afficher'))}</button>` : ''}</div>` : '';
+    const shown = S.platFilter != null ? rows.filter((r) => (r.pos.platform || '') === S.platFilter) : rows;
+    const shownTotal = shown.reduce((x, r) => x + (r.v || 0), 0);
+    S.portTotal = total;
     const seg = `<div class="seg small-seg" id="hpMode"><button data-hact="pm" data-v="real" class="${S.phMode === 'real' ? 'active' : ''}">${esc(t('Réel'))}</button><button data-hact="pm" data-v="sim" class="${S.phMode === 'sim' ? 'active' : ''}">${esc(t('Simulation'))}</button></div>
       <div class="seg small-seg">${[[30, '1M'], [90, '3M'], [365, '1A'], [0, 'Tout']].map(([v, l]) => `<button data-hact="pp" data-v="${v}" class="${S.phPer === v ? 'active' : ''}">${esc(t(l))}</button>`).join('')}</div>`;
     const cols = portCols();
@@ -1921,14 +1966,14 @@ function renderDetail() {
           <button class="btn tiny" data-hact="coldown" data-v="${c.id}" ${k < cols.length - 1 ? '' : 'disabled'} title="${esc(t('Descendre'))}">↓</button></div>`).join('')}
         <div class="cm-foot"><button class="btn tiny" data-hact="colreset">${esc(t('Par défaut'))}</button><button class="btn tiny primary" data-hact="colmenu">${esc(t('Terminé'))}</button></div>
       </div>` : '';
-    const table = `<div class="h-box hd-table port" style="--cols:${tpl(vis)};--mcols:${mtpl}">
+    const table = platBar + `<div class="h-box hd-table port" style="--cols:${tpl(vis)};--mcols:${mtpl}">
         <div class="hd-row hd-th"><span class="th-sym"><span class="th-sort" data-sort="sym" title="${esc(t('Trier'))}">${esc(t('Symbole'))}${arrow('sym')}</span><button class="btn tiny col-btn ${S.colMenu ? 'active' : ''}" data-hact="colmenu" title="${esc(t('Choisir et ranger les colonnes'))}">⚙ ${esc(t('Colonnes'))}</button></span>${vis.map((c, j) => `<span class="th-col${j >= 2 ? ' m-hide' : ''}" draggable="true" data-col="${c.id}" data-sort="${c.id}" title="${esc(t('Cliquer pour trier, glisser pour déplacer'))}">${esc(t(PORT_COLS[c.id].label))}${arrow(c.id)}</span>`).join('')}</div>
         ${menu}
-        ${rows.map((r) => { const i = r.idx; return `<div class="hd-row" data-sym="${esc(r.pos.symbol)}" role="button" tabindex="0"${srt ? '' : ` draggable="true" data-pos="${i}"`}>
-          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b>${r.pos.note ? `<small title="${esc(r.pos.note)}">${esc(r.pos.note)}</small>` : ''}</span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
+        ${shown.map((r) => { const i = r.idx; return `<div class="hd-row" data-sym="${esc(r.pos.symbol)}" role="button" tabindex="0"${srt ? '' : ` draggable="true" data-pos="${i}"`}>
+          <span class="w-sym">${logoHtml(r.pos.symbol)}<span class="hd-n"><b>${esc(shortSym(r.pos.symbol))}</b>${r.pos.platform ? `<small class="plat-m">${esc(r.pos.platform)}</small>` : ''}${r.pos.note ? `<small title="${esc(r.pos.note)}">${linkify(r.pos.note)}</small>` : ''}</span><span class="hd-edit"><button class="btn tiny" data-hact="editpos" data-v="${i}" title="${esc(t('Modifier'))}">✎</button><button class="btn tiny" data-hact="delpos" data-v="${i}" title="${esc(t('Supprimer'))}">✕</button></span></span>
           ${vis.map((c, j) => { const [h, cls] = PORT_COLS[c.id].cell(r, total); return cell(c, j, h, cls); }).join('')}</div>`; }).join('')}
-        ${rows.length > 1 ? `<div class="hd-row hd-total"><span>${esc(t('Total'))}${srt ? `<button class="btn tiny" data-hact="sortoff">${esc(t('Ordre manuel'))}</button>` : `<small class="dim">${esc(t('Glissez les lignes pour les ranger'))}</small>`}</span>${vis.map((c, j) => cell(c, j, PORT_COLS[c.id].total ? PORT_COLS[c.id].total(rows, total) : '', PORT_COLS[c.id].totalCls ? PORT_COLS[c.id].totalCls(rows) : '')).join('')}</div>` : ''}
-        ${rows.length ? '' : `<div class="h-empty">${esc(t('Aucune position.'))} ${esc(t('Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.'))}</div>`}
+        ${shown.length > 1 ? `<div class="hd-row hd-total"><span>${esc(t('Total'))}${srt ? `<button class="btn tiny" data-hact="sortoff">${esc(t('Ordre manuel'))}</button>` : `<small class="dim">${esc(t('Glissez les lignes pour les ranger'))}</small>`}</span>${vis.map((c, j) => cell(c, j, PORT_COLS[c.id].total ? PORT_COLS[c.id].total(shown, shownTotal) : '', PORT_COLS[c.id].totalCls ? PORT_COLS[c.id].totalCls(shown) : '')).join('')}</div>` : ''}
+        ${shown.length ? '' : `<div class="h-empty">${esc(t('Aucune position.'))} ${esc(t('Ajoutez ce que vous détenez (BTC, actions, USDC…) pour suivre sa valeur et vos gains en direct.'))}</div>`}
       </div>`;
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
@@ -2022,13 +2067,14 @@ const PORT_COLS = {
   gain:  { label: 'Gain', w: '1.3fr', sort: (r) => r.gain, cell: (r) => [r.gain != null ? sign(r.gain) + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t("prix d'achat ?")) + '</small>', updn(r.gain || 0)],
            total: (rows) => { const w = rows.filter((r) => r.gain != null); if (!w.length) return ''; const g = sum(w, (r) => r.gain), c = sum(w, (r) => r.cost); return sign(g) + fmt(g, 2) + ' € <small>' + (c ? fmtPct(g / c * 100) : '') + '</small>'; },
            totalCls: (rows) => updn(sum(rows, (r) => r.gain)) },
+  plat:  { label: 'Plateforme', w: '1fr', sort: (r) => (r.pos.platform || null), cell: (r) => [r.pos.platform ? `<span class="plat-tag">${esc(r.pos.platform)}</span>` : '<small class="dim">—</small>', 'plat-cell'] },
   gainPct:{ label: 'Gain %', w: '.8fr', sort: (r) => r.gainPct, cell: (r) => [r.gainPct != null ? fmtPct(r.gainPct) : '<small class="dim">—</small>', updn(r.gainPct || 0)] },
-  share: { label: 'Part', w: '1fr', sort: (r) => r.v, cell: (r, total) => [`<span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}`, ''], total: () => '100 %' },
+  share: { label: 'Part', w: '1fr', sort: (r) => r.v, cell: (r, total) => [`<span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}`, ''], total: (rows) => S.portTotal ? fmt(sum(rows, (r) => r.v) / S.portTotal * 100, 1) + ' %' : '' },
 };
-const PORT_DEFAULT = [['qty', 1], ['price', 1], ['value', 1], ['day', 1], ['dayPct', 0], ['cost', 0], ['invest', 0], ['gain', 1], ['gainPct', 0], ['share', 1]];
+const PORT_DEFAULT = [['plat', 1], ['qty', 1], ['price', 1], ['value', 1], ['day', 1], ['dayPct', 0], ['cost', 0], ['invest', 0], ['gain', 1], ['gainPct', 0], ['share', 1]];
 // tri : 1er clic décroissant (les plus grosses valeurs en haut ; A→Z pour le symbole), 2e clic inverse, 3e clic revient à l'ordre manuel
 function sortBy(col) {
-  const cur = store.get('port_sort', null); const first = col === 'sym' ? 1 : -1;
+  const cur = store.get('port_sort', null); const first = col === 'sym' || col === 'plat' ? 1 : -1;
   store.set('port_sort', cur?.col !== col ? { col, dir: first } : cur.dir === first ? { col, dir: -first } : null);
   renderHome();
 }
@@ -2087,6 +2133,7 @@ async function detailAction(a, v) {
   if (a === 'pm') { S.phMode = v; store.set('ph_mode', v); renderHome(); return drawPortDetailChart(); }
   if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
   if (a.startsWith('col') || a === 'sortoff') return colAction(a, v);
+  if (a === 'platf') { S.platFilter = v === '__all' || S.platFilter === v ? null : v; return renderHome(); }
   if (a === 'addpos') return openPosDialog();
   if (a === 'editpos') return openPosDialog(+v);
   if (a === 'delpos') {

@@ -439,6 +439,7 @@ async fn put_portfolio(State(st): State<AppState>, Json(list): Json<Vec<Position
         .take(200)
         .map(|mut p| {
             p.note = p.note.chars().take(500).collect();
+            p.platform = p.platform.trim().chars().take(40).collect();
             p.name = p.name.chars().take(120).collect();
             p
         })

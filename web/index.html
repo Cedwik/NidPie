@@ -108,6 +108,7 @@
       <section id="notesPanel" class="panel" hidden>
         <div class="notes-head"><span id="notesSym"></span><span id="notesStatus" class="dim small"></span></div>
         <textarea id="notesText" placeholder="Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…&#10;&#10;Enregistrement automatique."></textarea>
+        <div id="notesLinks" class="notes-links"></div>
       </section>
       <section id="alarmsPanel" class="panel" hidden>
         <div class="panel-head single">
@@ -166,6 +167,7 @@
       <div id="posSymErr" class="err small"></div></div>
     <div class="field"><label for="posQty">Quantité détenue</label><input id="posQty" inputmode="decimal" placeholder="ex : 0,25" required></div>
     <div class="field"><label for="posCost">Prix moyen d'achat (facultatif, pour calculer le gain)</label><input id="posCost" inputmode="decimal" placeholder="ex : 62 000"></div>
+    <div class="field"><label for="posPlat">Plateforme (facultatif)</label><input id="posPlat" list="posPlatList" maxlength="40" autocomplete="off" placeholder="ex : Ledger, Coinbase, Trade Republic"><datalist id="posPlatList"></datalist><div class="plat-chips" id="posPlatChips"></div></div>
     <div class="field"><label for="posNote">Note (facultatif)</label><textarea id="posNote" class="autogrow" rows="1" maxlength="500" placeholder="ex : sur le Ledger"></textarea></div>
     <div class="row end"><button class="btn ghost danger-txt" type="button" id="posDel" hidden>Supprimer</button><span class="spacer"></span><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
   </form>

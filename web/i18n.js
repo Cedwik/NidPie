@@ -76,6 +76,8 @@ const EN = {
   'Cochez, puis montez ou descendez. Sur ordinateur, vous pouvez aussi glisser les titres.': 'Tick, then move up or down. On a computer you can also drag the headers.',
   'Sur téléphone, les 2 premières colonnes cochées sont affichées.': 'On a phone, the first 2 ticked columns are shown.',
   'Trier': 'Sort', 'Cliquer pour trier, glisser pour déplacer': 'Click to sort, drag to move', 'Total': 'Total', 'Ordre manuel': 'Manual order', 'Glissez les lignes pour les ranger': 'Drag rows to reorder', 'Investi': 'Invested', 'Gain %': 'Gain %',
+  'Plateforme': 'Platform', 'Plateforme (facultatif)': 'Platform (optional)', 'ex : Ledger, Coinbase, Trade Republic': 'e.g. Ledger, Coinbase, Trade Republic', 'Par plateforme': 'By platform', 'Non précisée': 'Not set', 'Tout afficher': 'Show all',
+  'Liens': 'Links',
   'Ma liste': 'My list', 'Tapez un nom ou un symbole': 'Type a name or a symbol', 'Choisissez un symbole dans la liste': 'Pick a symbol from the list',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
