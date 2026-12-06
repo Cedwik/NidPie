@@ -825,3 +825,9 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .ex-ck { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; min-height: 32px; }
 .ex-ck input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
 .ex-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 2px 2px; position: sticky; bottom: 0; background: var(--panel); }
+.ex-plat { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); margin-left: auto; }
+.ex-plat input { width: 120px; padding: 6px 8px; }
+@media (max-width: 520px) { .ex-bar { flex-wrap: wrap; } .ex-plat { margin-left: 0; } .ex-bar .btn { width: 100%; } }
+.ex-bar { flex-wrap: wrap; }
+.ex-bar .ex-ck { white-space: nowrap; }
+.ex-bar .btn { width: 100%; justify-content: center; }

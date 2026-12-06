@@ -1804,6 +1804,8 @@ function exTracked(it) {
   return S.positions.some((p) => (p.wallets || []).some((w) => w.chain === it.chain && w.asset === it.asset && w.address === exData.address));
 }
 function openExplore(addr = '') {
+  $('#exPlatList').innerHTML = [...new Set([...platforms(), ...PLAT_SUGGEST])].map((p) => `<option value="${esc(p)}">`).join('');
+  $('#exPlat').value = store.get('ex_plat', 'Ledger');
   $('#exAddr').value = addr; $('#exErr').textContent = ''; $('#exRes').hidden = !exData || !!addr; $('#exTao').hidden = true;
   if (!exDlg.open) exDlg.showModal();
   if (addr) exRun(); else $('#exAddr').focus();
@@ -1883,6 +1885,7 @@ $('#exAll').addEventListener('change', (e) => {
 $('#exFollowSel').addEventListener('click', async () => {
   const btn = $('#exFollowSel'); btn.disabled = true; btn.textContent = t('Préparation…');
   const before = snapPositions(), done = [], miss = [];
+  const plat = $('#exPlat').value.trim().slice(0, 40); store.set('ex_plat', plat);
   for (const i of [...exSel].sort((a, b) => a - b)) {
     const it = exData.items[i]; if (!it || !it.asset || exTracked(it)) continue;
     const r = await exFindSym(it.ticker);
@@ -1890,8 +1893,8 @@ $('#exFollowSel').addEventListener('click', async () => {
     const w = { id: uid().replace(/[^a-z0-9]/gi, ''), chain: it.chain, address: exData.address, asset: it.asset, last: it.balance, checked: 0, error: '' };
     const p = S.positions.find((x) => x.symbol === r.symbol && !(x.ops || []).length && !(x.wallets || []).length && !(x.qty > 0))
       || S.positions.find((x) => x.symbol === r.symbol && (x.wallets || []).length);
-    if (p) { p.wallets = [...(p.wallets || []), w]; p.qty = p.wallets.reduce((s, x) => s + (x.last || 0), 0); }
-    else S.positions.push({ id: uid(), symbol: r.symbol, name: r.name || exSymCache[it.ticker]?.name || it.ticker, qty: it.balance, cost: null, note: '', platform: '', ops: [], wallets: [w] });
+    if (p) { p.wallets = [...(p.wallets || []), w]; p.qty = p.wallets.reduce((s, x) => s + (x.last || 0), 0); if (plat) p.platform = plat; }
+    else S.positions.push({ id: uid(), symbol: r.symbol, name: r.name || exSymCache[it.ticker]?.name || it.ticker, qty: it.balance, cost: null, note: '', platform: plat, ops: [], wallets: [w] });
     done.push(it.ticker);
   }
   exSel.clear();
