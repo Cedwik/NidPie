@@ -132,6 +132,7 @@
           <p id="portHistNote" class="small dim ph-note"></p>
         </div>
         <div class="panel-head single two-btn"><button id="addPosBtn" class="btn tiny wide">＋ Position</button><button id="addBuyBtn" class="btn tiny wide primary">＋ Achat (DCA)</button></div>
+        <button id="exploreBtn" class="btn tiny ghost ex-open">Explorer une adresse : voir tout ce qu'elle contient</button>
         <div id="portTools" class="port-tools"></div>
         <ul id="portList" class="list"></ul>
       </section>
@@ -222,7 +223,7 @@
     </div>
     <div class="field ops-field">
       <div class="ops-head"><label>Adresses suivies (lecture seule)</label><button type="button" class="btn tiny" id="wAddBtn">＋ Relier une adresse</button></div>
-      <p class="small dim w-intro">Pour un Ledger ou un autre portefeuille : la quantité se met à jour toute seule depuis la blockchain, et chaque mouvement s'ajoute à l'historique.</p>
+      <p class="small dim w-intro">Pour un Ledger ou un autre portefeuille : la quantité se met à jour toute seule depuis la blockchain, et chaque mouvement s'ajoute à l'historique. <a href="#" id="wExplore">Voir d'abord tout ce qu'il y a sur une adresse</a></p>
       <ul id="wList" class="op-list"></ul>
       <div id="wForm" class="op-form" hidden>
         <div class="op-grid">
@@ -242,6 +243,21 @@
 </dialog>
 
 <!-- Indicateurs -->
+<dialog id="exDlg" class="dlg small">
+  <form id="exForm">
+    <div class="dlg-title">Explorer une adresse</div>
+    <p class="small dim">Collez une adresse publique (ou la clé xpub / zpub d'un compte Bitcoin). NidPie montre tout ce qu'il y trouve : monnaie du réseau, jetons, staking. Lecture seule : rien n'est enregistré tant que vous ne cliquez pas sur « Suivre ».</p>
+    <div class="ex-row"><input id="exAddr" autocomplete="off" spellcheck="false" placeholder="0x… / bc1q… / zpub… / adresse Solana / 5… (TAO)"><button class="btn primary" type="submit" id="exGo">Lire</button></div>
+    <div id="exTao" hidden><label class="w-addr">Clé Taostats (gratuite sur taostats.io/pro)<input id="exTaoKey" autocomplete="off" spellcheck="false"></label></div>
+    <div class="err small" id="exErr"></div>
+    <div id="exRes" hidden>
+      <div class="ex-sum small dim" id="exSum"></div>
+      <ul id="exList" class="ex-list"></ul>
+    </div>
+    <p class="small dim ex-cex">Les cryptos laissées sur une plateforme (Coinbase, Binance, Revolut…) ne sont pas sur une adresse à vous : elles n'apparaissent pas ici, même stakées. Elles se suivent par l'historique des achats de la position.</p>
+    <div class="row end"><button class="btn ghost" type="button" data-close>Fermer</button></div>
+  </form>
+</dialog>
 <dialog id="indDlg" class="dlg small">
   <div class="dlg-head"><div class="dlg-title">Indicateurs</div><button class="btn ghost icon" data-close>✕</button></div>
   <div class="dlg-body" id="indBody"></div>

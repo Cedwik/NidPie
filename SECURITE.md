@@ -80,6 +80,7 @@ Tests automatiques ajoutés : `comptes` (identifiants, mots de passe, jetons) et
 - **Lecture seule** : seules des adresses publiques ou des clés publiques étendues (xpub/ypub/zpub) sont acceptées. Aucune clé privée ni phrase de récupération n'est jamais demandée. Une xpub révèle toutes les adresses d'un compte (donc son solde et son historique) : elle reste sur votre serveur, dans le fichier de votre compte.
 - **Pas de requête vers un hôte arbitraire** : les services interrogés sont fixes (mempool.space, nœuds publics publicnode.com, nœud public Solana, Taostats). La forme de l'adresse est vérifiée avant d'être placée dans une adresse web (alphanumérique, hexadécimal ou base58 selon le réseau).
 - **Clé Taostats** : gardée dans le fichier de votre compte, jamais renvoyée en entier au navigateur.
+- **Explorer une adresse** : réservé aux comptes connectés, même contrôle de forme, services fixes. Rien n'est enregistré : l'adresse n'est gardée que si vous cliquez sur « Suivre » puis « Enregistrer ». Les nœuds publics interrogés voient l'adresse lue (c'est déjà le cas pour le suivi).
 - **Gestion des comptes** : seul le propriétaire voit la liste des comptes (identifiant, dates, nombre d'appareils, jamais les empreintes de mot de passe) et peut supprimer un compte. Son propre compte ne peut pas être supprimé.
 - Test automatique : `derivation_bip84` vérifie le calcul des adresses Bitcoin sur le vecteur officiel BIP84 ; `adresses` vérifie le contrôle de forme des adresses.
 

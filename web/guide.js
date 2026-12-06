@@ -88,9 +88,11 @@ window.NIDPIE_GUIDE = {
     { id: 'wallets', icon: '🔗', title: 'Ledger et adresses suivies', body: `
       <p>Reliez une adresse publique à une position : la quantité se met à jour toute seule depuis la blockchain. Lecture seule : on ne vous demande jamais de clé privée ni de phrase de récupération.</p>
       <ul>
-        <li>Fenêtre d'une position → <b>＋ Relier une adresse</b> → réseau, jeton, adresse → « Vérifier et relier ».</li>
+        <li><b>Le plus simple : ⌕ Explorer une adresse</b> (page Portefeuille). Collez l'adresse : NidPie lit tout ce qu'elle contient (monnaie du réseau, jetons, staking), avec la valeur. Cliquez sur <b>Suivre</b> à côté d'une ligne : la position se prépare toute seule, il reste à vérifier et enregistrer.</li>
+        <li>Ou, ligne par ligne : fenêtre d'une position → <b>＋ Relier une adresse</b> → réseau, jeton, adresse → « Vérifier et relier ».</li>
         <li><b>Bitcoin</b> : collez de préférence la clé publique du compte (xpub ou zpub), qui couvre toutes ses adresses. Dans Ledger Live : le compte → ⋯ → Modifier le compte → Avancé.</li>
-        <li><b>Ethereum</b> (avec USDC et USDT), <b>BNB Chain</b> (avec CAKE, USDT et USDC), <b>Solana</b> : l'adresse de réception (Ledger Live → Recevoir).</li>
+        <li><b>Ethereum</b>, <b>BNB Chain</b>, <b>Solana</b> : l'adresse de réception (Ledger Live → Recevoir). Une adresse 0x est lue sur Ethereum et sur BNB Chain en même temps. Jetons reconnus : stablecoins, ETH stakés « liquides » (stETH, wstETH, cbETH, rETH), WBTC, LINK, UNI, JitoSOL, mSOL… Sur Solana, les SOL stakés depuis l'adresse sont comptés à part.</li>
+        <li><b>Cryptos laissées sur une plateforme</b> (Coinbase, Binance, Revolut…), stakées ou non : elles appartiennent au compte de la plateforme, pas à une adresse à vous. Aucune adresse ne les montre : suivez-les avec l'historique des achats de la position.</li>
         <li><b>TAO</b> : l'adresse 5…, plus une clé gratuite Taostats (taostats.io/pro) à coller la première fois. Libre et staké sont comptés.</li>
         <li>Relevé toutes les 15 minutes. Chaque entrée ou sortie s'ajoute à l'historique d'achats (au prix du marché du moment, modifiable) et vous prévient sur Telegram.</li>
         <li>🔗 marque les positions suivies ; <b>↻ Adresses</b> relance la lecture tout de suite.</li>
@@ -240,9 +242,11 @@ window.NIDPIE_GUIDE = {
     { id: 'wallets', icon: '🔗', title: 'Ledger and tracked addresses', body: `
       <p>Link a public address to a position: the quantity updates itself from the blockchain. Read-only: you are never asked for a private key or a recovery phrase.</p>
       <ul>
-        <li>A position's window → <b>＋ Link an address</b> → network, token, address → "Check and link".</li>
+        <li><b>Easiest: ⌕ Explore an address</b> (Portfolio page). Paste the address: NidPie reads everything on it (the network's coin, tokens, staking), with its value. Click <b>Track</b> next to a line: the position is prepared for you, just check and save.</li>
+        <li>Or line by line: a position's window → <b>＋ Link an address</b> → network, token, address → "Check and link".</li>
         <li><b>Bitcoin</b>: preferably paste the account's public key (xpub or zpub), which covers all its addresses. In Ledger Live: the account → ⋯ → Edit account → Advanced.</li>
-        <li><b>Ethereum</b> (with USDC and USDT), <b>BNB Chain</b> (with CAKE, USDT and USDC), <b>Solana</b>: the receive address (Ledger Live → Receive).</li>
+        <li><b>Ethereum</b>, <b>BNB Chain</b>, <b>Solana</b>: the receive address (Ledger Live → Receive). A 0x address is read on Ethereum and BNB Chain at once. Recognised tokens: stablecoins, liquid staked ETH (stETH, wstETH, cbETH, rETH), WBTC, LINK, UNI, JitoSOL, mSOL… On Solana, SOL staked from the address is counted separately.</li>
+        <li><b>Crypto left on a platform</b> (Coinbase, Binance, Revolut…), staked or not: it belongs to the platform's account, not to an address of yours. No address shows it: track it with the position's purchase history.</li>
         <li><b>TAO</b>: the 5… address, plus a free Taostats key (taostats.io/pro) to paste the first time. Free and staked are counted.</li>
         <li>Read every 15 minutes. Every incoming or outgoing movement is added to the purchase history (at the market price of the moment, editable) and notified on Telegram.</li>
         <li>🔗 marks tracked positions; <b>↻ Addresses</b> reads them again right away.</li>

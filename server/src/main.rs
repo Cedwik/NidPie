@@ -144,6 +144,7 @@ async fn main() {
         .route("/wallets/check", post(wallet_check))
         .route("/wallets/refresh", post(wallet_refresh))
         .route("/wallets/assets", get(wallet_assets))
+        .route("/wallets/explore", post(wallet_explore))
         .route("/wallets/taostats", get(taostats_get).put(taostats_put))
         .route("/admin/users", get(admin_users))
         .route("/admin/users/{id}", axum::routing::delete(admin_delete_user))
@@ -575,7 +576,7 @@ async fn account_settings(State(st): State<AppState>, Extension(me): Extension<M
 
 // -------------------------------------------------------------------- adresses suivies (Ledger, lecture seule)
 async fn wallet_assets() -> Json<Value> {
-    Json(json!(wallets::ASSETS.iter().map(|a| json!({ "chain": a.0, "asset": a.1, "label": a.4 })).collect::<Vec<_>>()))
+    Json(json!(wallets::ASSETS.iter().map(|a| json!({ "chain": a.0, "asset": a.1, "label": a.4, "ticker": wallets::ticker(a.0, a.1) })).collect::<Vec<_>>()))
 }
 
 #[derive(Deserialize)]
@@ -590,6 +591,36 @@ async fn wallet_check(State(st): State<AppState>, Extension(me): Extension<Me>, 
     let key = me.store.data.read().await.taostats_key.clone();
     let asset = if q.asset.is_empty() { "native".to_string() } else { q.asset };
     wallets::balance(&st.http, &q.chain, &q.address, &asset, &key).await.map(|b| Json(json!({ "balance": b }))).map_err(|e| err(StatusCode::BAD_REQUEST, e))
+}
+
+#[derive(Deserialize)]
+struct ExploreQ {
+    address: String,
+}
+/// Tout ce qu'on lit sur une adresse ; une adresse 0x est lue sur Ethereum et sur BNB Smart Chain.
+async fn wallet_explore(State(st): State<AppState>, Extension(me): Extension<Me>, Json(q): Json<ExploreQ>) -> ApiResult {
+    let key = me.store.data.read().await.taostats_key.clone();
+    let a = q.address.trim();
+    let chains: Vec<&str> = ["btc", "eth", "bsc", "sol", "tao"].into_iter().filter(|c| wallets::valid_address(c, a)).collect();
+    // une adresse Solana ou Bittensor passe aussi le contrôle large du Bitcoin : le format précis l'emporte
+    let chains: Vec<&str> = if chains.contains(&"sol") { vec!["sol"] } else if chains.contains(&"tao") { vec!["tao"] } else { chains };
+    if chains.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "adresse non reconnue"));
+    }
+    let res = futures_util::future::join_all(chains.iter().map(|c| wallets::explore(&st.http, c, a, &key))).await;
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    for (c, r) in chains.iter().zip(res) {
+        match r {
+            Ok(v) => items.extend(v),
+            Err(e) => errors.push(json!({ "chain": c, "error": e })),
+        }
+    }
+    if items.is_empty() {
+        let first = errors.first().and_then(|e| e["error"].as_str()).unwrap_or("lecture impossible").to_string();
+        return Err(err(StatusCode::BAD_GATEWAY, first));
+    }
+    Ok(Json(json!({ "address": a, "chains": chains, "items": items, "errors": errors })))
 }
 
 async fn wallet_refresh(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {

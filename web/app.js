@@ -1730,7 +1730,7 @@ const W_HINT = {
   btc: "Mieux qu'une adresse : la clé publique du compte (xpub ou zpub), qui couvre toutes ses adresses. Dans Ledger Live : le compte → ⋯ → Modifier le compte → Avancé.",
   eth: "L'adresse 0x… de votre compte Ethereum dans Ledger Live (Recevoir).",
   bsc: "L'adresse 0x… de votre compte BNB Smart Chain dans Ledger Live (Recevoir).",
-  sol: "L'adresse de votre compte Solana dans Ledger Live (Recevoir). Les SOL stakés ne sont pas comptés.",
+  sol: "L'adresse de votre compte Solana dans Ledger Live (Recevoir). Les SOL stakés se suivent à part : jeton « SOL stakés ».",
   tao: "L'adresse 5… de votre portefeuille Bittensor. Libre et staké sont comptés. Il faut une clé gratuite Taostats.",
 };
 function wGuess(sym) {
@@ -1792,6 +1792,95 @@ $('#wSave').addEventListener('click', async () => {
   } catch (x) { $('#wErr').textContent = t(x.message); }
   finally { btn.disabled = false; btn.textContent = t('Vérifier et relier'); }
 });
+
+// ---------- explorer une adresse : tout ce qu'elle contient, puis « Suivre » ligne par ligne
+const exDlg = $('#exDlg'); let exData = null; const exSymCache = {};
+const tickBase = (sym) => baseOf(sym).toUpperCase();
+function exKnownSym(ticker) {   // un symbole déjà connu (portefeuille, liste) pour ce ticker
+  const T = ticker.toUpperCase();
+  return S.positions.find((p) => tickBase(p.symbol) === T)?.symbol || S.watch.find((w) => tickBase(w.symbol) === T)?.symbol || null;
+}
+function exTracked(it) {
+  return S.positions.some((p) => (p.wallets || []).some((w) => w.chain === it.chain && w.asset === it.asset && w.address === exData.address));
+}
+function openExplore(addr = '') {
+  $('#exAddr').value = addr; $('#exErr').textContent = ''; $('#exRes').hidden = !exData || !!addr; $('#exTao').hidden = true;
+  if (!exDlg.open) exDlg.showModal();
+  if (addr) exRun(); else $('#exAddr').focus();
+}
+function renderExplore() {
+  const d = exData; if (!d) return;
+  let total = 0, priced = 0;
+  $('#exList').innerHTML = d.items.map((it, i) => {
+    const sym = it.asset ? exKnownSym(it.ticker) || exSymCache[it.ticker]?.symbol : null, q = sym && S.quotes[sym];
+    const val = q && isFinite(it.balance) ? toEur(it.balance * q.price, q.currency) : null;
+    if (val != null) { total += val; priced++; }
+    const tracked = it.asset && exTracked(it);
+    const act = !it.asset ? `<span class="small dim">${esc(t(it.note || 'non suivable'))}</span>`
+      : tracked ? `<span class="small dim">✓ ${esc(t('Suivie'))}</span>`
+      : `<button type="button" class="btn tiny primary" data-exfollow="${i}">${esc(t('Suivre'))}</button>`;
+    return `<li class="ex-item">
+      ${logoHtml(sym || 'BINANCE:' + it.ticker + 'EUR')}
+      <span class="ex-n"><b>${esc(t(it.label))}</b><small>${esc(CHAIN_NAME[it.chain] || it.chain)}${it.asset && it.note ? ' · ' + esc(it.note) : ''}</small></span>
+      <span class="ex-q"><span class="mono pv">${isFinite(it.balance) ? esc(qtyTxt(it.balance)) : '—'}</span><small class="pv">${val != null ? esc(money(val)) : ''}</small></span>
+      <span class="ex-a">${act}</span></li>`;
+  }).join('');
+  const errs = (d.errors || []).map((e) => `${CHAIN_NAME[e.chain] || e.chain} : ${t(e.error)}`);
+  $('#exSum').innerHTML = esc(t('{0} · {1} ligne(s)', shortAddr(d.address), d.items.length)) + (priced ? ' · ' + esc(t('valeur connue')) + ' <b class="pv">' + esc(money(total)) + '</b>' : '') + (errs.length ? '<br><span class="down">⚠ ' + esc(errs.join(' · ')) + '</span>' : '');
+  $('#exRes').hidden = false;
+}
+async function exRun() {
+  const address = $('#exAddr').value.trim();
+  if (!address) { $('#exErr').textContent = t('Collez une adresse.'); return; }
+  const btn = $('#exGo'); btn.disabled = true; btn.textContent = t('Lecture…'); $('#exErr').textContent = '';
+  try {
+    if (!$('#exTao').hidden && $('#exTaoKey').value.trim()) await api('/wallets/taostats', { method: 'PUT', body: { key: $('#exTaoKey').value.trim() } });
+    exData = await api('/wallets/explore', { method: 'POST', body: { address } });
+    $('#exTao').hidden = true;
+    renderExplore();
+    const miss = exData.items.filter((it) => it.asset && !exKnownSym(it.ticker)).map((it) => it.ticker);
+    if (miss.length) { refreshQuotesFor(miss).then(renderExplore); }
+  } catch (x) {
+    $('#exRes').hidden = true;
+    $('#exErr').textContent = t(x.message);
+    if (/Taostats/.test(x.message)) { $('#exTao').hidden = false; $('#exTaoKey').focus(); }
+  } finally { btn.disabled = false; btn.textContent = t('Lire'); }
+}
+async function exFindSym(ticker) {   // symbole de cours pour ce ticker : déjà connu, sinon recherche
+  const k = exKnownSym(ticker); if (k) return { symbol: k, name: S.positions.find((p) => p.symbol === k)?.name || S.watch.find((w) => w.symbol === k)?.name };
+  if (ticker in exSymCache) return exSymCache[ticker];
+  let r = null;
+  try {
+    const res = await api('/search?q=' + encodeURIComponent(ticker));
+    r = res.find((x) => tickBase(x.symbol) === ticker.toUpperCase() && /EUR$/.test(x.symbol)) || res.find((x) => tickBase(x.symbol) === ticker.toUpperCase()) || null;
+  } catch {}
+  return (exSymCache[ticker] = r);
+}
+async function refreshQuotesFor(tickers) {   // cours des jetons trouvés, pour afficher une valeur
+  const syms = (await Promise.all([...new Set(tickers)].map(exFindSym))).filter(Boolean).map((r) => r.symbol).filter((s) => !S.quotes[s]);
+  if (!syms.length) return;
+  try { S.quotes = { ...S.quotes, ...(await api('/quotes?symbols=' + encodeURIComponent(syms.join(',')))) }; } catch {}
+}
+async function exFollow(i) {
+  const it = exData.items[i]; if (!it) return;
+  const r = await exFindSym(it.ticker);
+  const w = { id: uid().replace(/[^a-z0-9]/gi, ''), chain: it.chain, address: exData.address, asset: it.asset, last: it.balance, checked: 0, error: '' };
+  const idx = r ? S.positions.findIndex((p) => p.symbol === r.symbol && !(p.wallets || []).length) : -1;
+  exDlg.close();
+  if (idx >= 0) {   // une position existe déjà pour cette crypto : l'adresse s'y ajoute
+    openPosDialog(idx);
+  } else {
+    openPosDialog();
+    if (r) setPick(r.symbol, r.name || it.ticker); else { setPick('', ''); $('#posSymInput').value = it.ticker; $('#posSymErr').textContent = t('Choisissez le cours à utiliser pour {0}', it.ticker); }
+    $('#posPlat').value = '';
+  }
+  posWallets.push(w); renderWallets(); renderOps();
+  toast(t('Vérifiez puis cliquez sur Enregistrer'));
+}
+$('#exploreBtn').addEventListener('click', () => openExplore());
+$('#wExplore').addEventListener('click', (e) => { e.preventDefault(); const a = $('#wAddr').value.trim() || posWallets[0]?.address || ''; posDlg.close(); openExplore(a); });
+$('#exForm').addEventListener('submit', (e) => { e.preventDefault(); exRun(); });
+$('#exList').addEventListener('click', (e) => { const b = e.target.closest('[data-exfollow]'); if (b) exFollow(+b.dataset.exfollow); });
 
 function openPosDialog(i = -1, buy = false) {
   posEdit = i; const p = S.positions[i];
@@ -2470,7 +2559,7 @@ function renderDetail() {
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
     }
-    wrap(detailHead(t('Portefeuille'), esc(fxNote()), `<div class="hd-acts"><button class="btn" data-hact="addpos">＋ ${esc(t('Position'))}</button><button class="btn primary" data-hact="addbuy">＋ ${esc(t('Achat (DCA)'))}</button>${S.positions.some((p) => p.wallets?.length) ? `<button class="btn" data-hact="wrefresh" title="${esc(t('Relire les adresses suivies'))}">↻ ${esc(t('Adresses'))}</button>` : ''}</div>`) + `<div id="hpTop">${top}</div>
+    wrap(detailHead(t('Portefeuille'), esc(fxNote()), `<div class="hd-acts"><button class="btn" data-hact="addpos">＋ ${esc(t('Position'))}</button><button class="btn primary" data-hact="addbuy">＋ ${esc(t('Achat (DCA)'))}</button><button class="btn" data-hact="explore" title="${esc(t("Explorer une adresse : voir tout ce qu'elle contient"))}">⌕ ${esc(t('Explorer une adresse'))}</button>${S.positions.some((p) => p.wallets?.length) ? `<button class="btn" data-hact="wrefresh" title="${esc(t('Relire les adresses suivies'))}">↻ ${esc(t('Adresses'))}</button>` : ''}</div>`) + `<div id="hpTop">${top}</div>
       <div class="h-box hd-chartbox"><div class="ph-bar" id="hpSeg">${seg}</div><div id="hpChart"></div><p id="hpNote" class="small dim ph-note"></p></div>
       <div id="hpBottom">${table}</div>`);
     drawPortDetailChart();
@@ -2679,6 +2768,7 @@ async function detailAction(a, v) {
     savePlats(); S.platsFull = true; return renderHome();
   }
   if (a === 'addpos') return openPosDialog();
+  if (a === 'explore') return openExplore();
   if (a === 'addbuy') return openPosDialog(-1, true);
   if (a === 'wrefresh') return refreshWallets(true);
   if (a === 'editpos') return openPosDialog(+v);
