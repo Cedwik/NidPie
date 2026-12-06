@@ -304,6 +304,10 @@ const EN = {
   "Site installable, appli Android avec widget, bandeau de prix pour Windows.": "Installable site, Android app with widget, price bar for Windows.",
   "Vos données restent chez vous": "Your data stays with you",
   "Serveur personnel, comptes séparés, sauvegardes quotidiennes et mode discret.": "Personal server, separate accounts, daily backups and privacy mode.",
+  "À propos": "About",
+  "Graphiques réalisés avec": "Charts made with",
+  "Graphiques :": "Charts:",
+  "Aucun conseil en investissement.": "No investment advice.",
   'Ma liste': 'My list', 'Tapez un nom ou un symbole': 'Type a name or a symbol', 'Choisissez un symbole dans la liste': 'Pick a symbol from the list',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
