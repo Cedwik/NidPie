@@ -1090,7 +1090,8 @@ impl eframe::App for VigieApp {
                 ViewportBuilder::default()
                     .with_title(tr("NidPieBar — Alarmes et réglages"))
                     .with_inner_size([520.0, 560.0])
-                    .with_min_inner_size([420.0, 380.0]),
+                    .with_min_inner_size([420.0, 380.0])
+                    .with_icon(app_icon()),
                 |ui, _class| self.panel_ui(ui),
             );
         }
@@ -1101,12 +1102,18 @@ impl eframe::App for VigieApp {
     }
 }
 
+/// Logo NidPie (pie) pour les fenêtres : image 64 × 64 en RGBA brut.
+fn app_icon() -> std::sync::Arc<egui::IconData> {
+    std::sync::Arc::new(egui::IconData { rgba: include_bytes!("../assets/icon64.rgba").to_vec(), width: 64, height: 64 })
+}
+
 fn main() -> eframe::Result {
     autostart::refresh();
     let cfg = load_config();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("NidPieBar")
+            .with_icon(app_icon())
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()
