@@ -822,3 +822,6 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
   .ver-badge { bottom: calc(var(--nav-h) + 54px + env(safe-area-inset-bottom)); left: 8px; font-size: 10.5px; }
   .ver-badge.s-ok .vb-t, .ver-badge.s-unknown .vb-t { display: none; }
 }
+.ex-ck { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; min-height: 32px; }
+.ex-ck input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.ex-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 2px 2px; position: sticky; bottom: 0; background: var(--panel); }

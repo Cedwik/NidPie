@@ -1794,7 +1794,7 @@ $('#wSave').addEventListener('click', async () => {
 });
 
 // ---------- explorer une adresse : tout ce qu'elle contient, puis « Suivre » ligne par ligne
-const exDlg = $('#exDlg'); let exData = null; const exSymCache = {};
+const exDlg = $('#exDlg'); let exData = null; const exSymCache = {}; let exSel = new Set();
 const tickBase = (sym) => baseOf(sym).toUpperCase();
 function exKnownSym(ticker) {   // un symbole déjà connu (portefeuille, liste) pour ce ticker
   const T = ticker.toUpperCase();
@@ -1818,7 +1818,7 @@ function renderExplore() {
     const tracked = it.asset && exTracked(it);
     const act = !it.asset ? `<span class="small dim">${esc(t(it.note || 'non suivable'))}</span>`
       : tracked ? `<span class="small dim">✓ ${esc(t('Suivie'))}</span>`
-      : `<button type="button" class="btn tiny primary" data-exfollow="${i}">${esc(t('Suivre'))}</button>`;
+      : `<label class="ex-ck" title="${esc(t('Cocher pour suivre'))}"><input type="checkbox" data-exck="${i}" ${exSel.has(i) ? 'checked' : ''}><span>${esc(t('Suivre'))}</span></label>`;
     return `<li class="ex-item">
       ${logoHtml(sym || 'BINANCE:' + it.ticker + 'EUR')}
       <span class="ex-n"><b>${esc(t(it.label))}</b><small>${esc(CHAIN_NAME[it.chain] || it.chain)}${it.asset && it.note ? ' · ' + esc(it.note) : ''}</small></span>
@@ -1828,6 +1828,15 @@ function renderExplore() {
   const errs = (d.errors || []).map((e) => `${CHAIN_NAME[e.chain] || e.chain} : ${t(e.error)}`);
   $('#exSum').innerHTML = esc(t('{0} · {1} ligne(s)', shortAddr(d.address), d.items.length)) + (priced ? ' · ' + esc(t('valeur connue')) + ' <b class="pv">' + esc(money(total)) + '</b>' : '') + (errs.length ? '<br><span class="down">⚠ ' + esc(errs.join(' · ')) + '</span>' : '');
   $('#exRes').hidden = false;
+  exBar();
+}
+function exBar() {   // barre du bas : tout cocher / décocher, suivre la sélection
+  const can = exData.items.map((it, i) => i).filter((i) => exData.items[i].asset && !exTracked(exData.items[i]));
+  $('#exBar').hidden = !can.length;
+  $('#exAll').checked = can.length > 0 && can.every((i) => exSel.has(i));
+  $('#exAll').indeterminate = !$('#exAll').checked && can.some((i) => exSel.has(i));
+  $('#exFollowSel').disabled = !exSel.size;
+  $('#exFollowSel').textContent = exSel.size ? t('Suivre la sélection ({0})', exSel.size) : t('Suivre la sélection');
 }
 async function exRun() {
   const address = $('#exAddr').value.trim();
@@ -1836,6 +1845,7 @@ async function exRun() {
   try {
     if (!$('#exTao').hidden && $('#exTaoKey').value.trim()) await api('/wallets/taostats', { method: 'PUT', body: { key: $('#exTaoKey').value.trim() } });
     exData = await api('/wallets/explore', { method: 'POST', body: { address } });
+    exSel = new Set(exData.items.map((it, i) => i).filter((i) => { const it = exData.items[i]; return it.asset && it.balance > 0 && !exTracked(it); }));
     $('#exTao').hidden = true;
     renderExplore();
     const miss = exData.items.filter((it) => it.asset && !exKnownSym(it.ticker)).map((it) => it.ticker);
@@ -1861,26 +1871,34 @@ async function refreshQuotesFor(tickers) {   // cours des jetons trouvés, pour 
   if (!syms.length) return;
   try { S.quotes = { ...S.quotes, ...(await api('/quotes?symbols=' + encodeURIComponent(syms.join(',')))) }; } catch {}
 }
-async function exFollow(i) {
-  const it = exData.items[i]; if (!it) return;
-  const r = await exFindSym(it.ticker);
-  const w = { id: uid().replace(/[^a-z0-9]/gi, ''), chain: it.chain, address: exData.address, asset: it.asset, last: it.balance, checked: 0, error: '' };
-  const idx = r ? S.positions.findIndex((p) => p.symbol === r.symbol && !(p.wallets || []).length) : -1;
-  exDlg.close();
-  if (idx >= 0) {   // une position existe déjà pour cette crypto : l'adresse s'y ajoute
-    openPosDialog(idx);
-  } else {
-    openPosDialog();
-    if (r) setPick(r.symbol, r.name || it.ticker); else { setPick('', ''); $('#posSymInput').value = it.ticker; $('#posSymErr').textContent = t('Choisissez le cours à utiliser pour {0}', it.ticker); }
-    $('#posPlat').value = '';
-  }
-  posWallets.push(w); renderWallets(); renderOps();
-  toast(t('Vérifiez puis cliquez sur Enregistrer'));
-}
 $('#exploreBtn').addEventListener('click', () => openExplore());
 $('#wExplore').addEventListener('click', (e) => { e.preventDefault(); const a = $('#wAddr').value.trim() || posWallets[0]?.address || ''; posDlg.close(); openExplore(a); });
 $('#exForm').addEventListener('submit', (e) => { e.preventDefault(); exRun(); });
-$('#exList').addEventListener('click', (e) => { const b = e.target.closest('[data-exfollow]'); if (b) exFollow(+b.dataset.exfollow); });
+$('#exList').addEventListener('change', (e) => { const c = e.target.closest('[data-exck]'); if (!c) return; c.checked ? exSel.add(+c.dataset.exck) : exSel.delete(+c.dataset.exck); exBar(); });
+$('#exAll').addEventListener('change', (e) => {
+  exSel = new Set(e.target.checked ? exData.items.map((it, i) => i).filter((i) => exData.items[i].asset && !exTracked(exData.items[i])) : []);
+  renderExplore();
+});
+// suivre tout ce qui est coché d'un coup : l'adresse rejoint la position existante de la même crypto, sinon une position est créée
+$('#exFollowSel').addEventListener('click', async () => {
+  const btn = $('#exFollowSel'); btn.disabled = true; btn.textContent = t('Préparation…');
+  const before = snapPositions(), done = [], miss = [];
+  for (const i of [...exSel].sort((a, b) => a - b)) {
+    const it = exData.items[i]; if (!it || !it.asset || exTracked(it)) continue;
+    const r = await exFindSym(it.ticker);
+    if (!r) { miss.push(it.ticker); continue; }
+    const w = { id: uid().replace(/[^a-z0-9]/gi, ''), chain: it.chain, address: exData.address, asset: it.asset, last: it.balance, checked: 0, error: '' };
+    const p = S.positions.find((x) => x.symbol === r.symbol && !(x.ops || []).length && !(x.wallets || []).length && !(x.qty > 0))
+      || S.positions.find((x) => x.symbol === r.symbol && (x.wallets || []).length);
+    if (p) { p.wallets = [...(p.wallets || []), w]; p.qty = p.wallets.reduce((s, x) => s + (x.last || 0), 0); }
+    else S.positions.push({ id: uid(), symbol: r.symbol, name: r.name || exSymCache[it.ticker]?.name || it.ticker, qty: it.balance, cost: null, note: '', platform: '', ops: [], wallets: [w] });
+    done.push(it.ticker);
+  }
+  exSel.clear();
+  if (done.length) { savePortfolio(); refreshQuotes(); setTimeout(refreshWallets, 800); undoPositions(before, esc(t('{0} ligne(s) suivie(s) : {1}', done.length, done.join(', ')))); }
+  renderExplore();
+  if (miss.length) $('#exErr').textContent = t('Pas de cours trouvé pour {0} : utilisez « ＋ Relier une adresse » dans une position.', miss.join(', '));
+});
 
 function openPosDialog(i = -1, buy = false) {
   posEdit = i; const p = S.positions[i];

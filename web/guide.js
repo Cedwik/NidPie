@@ -88,7 +88,7 @@ window.NIDPIE_GUIDE = {
     { id: 'wallets', icon: '🔗', title: 'Ledger et adresses suivies', body: `
       <p>Reliez une adresse publique à une position : la quantité se met à jour toute seule depuis la blockchain. Lecture seule : on ne vous demande jamais de clé privée ni de phrase de récupération.</p>
       <ul>
-        <li><b>Le plus simple : ⌕ Explorer une adresse</b> (page Portefeuille). Collez l'adresse : NidPie lit tout ce qu'elle contient (monnaie du réseau, jetons, staking), avec la valeur. Cliquez sur <b>Suivre</b> à côté d'une ligne : la position se prépare toute seule, il reste à vérifier et enregistrer.</li>
+        <li><b>Le plus simple : ⌕ Explorer une adresse</b> (page Portefeuille). Collez l'adresse : NidPie lit tout ce qu'elle contient (monnaie du réseau, jetons, staking), avec la valeur. Cochez ce que vous voulez suivre (tout est coché d'office, « Tout cocher » pour inverser) puis <b>Suivre la sélection</b> : chaque crypto rejoint sa position ou en crée une. Un clic sur Annuler défait tout.</li>
         <li>Ou, ligne par ligne : fenêtre d'une position → <b>＋ Relier une adresse</b> → réseau, jeton, adresse → « Vérifier et relier ».</li>
         <li><b>Bitcoin</b> : collez de préférence la clé publique du compte (xpub ou zpub), qui couvre toutes ses adresses. Dans Ledger Live : le compte → ⋯ → Modifier le compte → Avancé.</li>
         <li><b>Ethereum</b>, <b>BNB Chain</b>, <b>Solana</b> : l'adresse de réception (Ledger Live → Recevoir). Une adresse 0x est lue sur Ethereum et sur BNB Chain en même temps. Jetons reconnus : stablecoins, ETH stakés « liquides » (stETH, wstETH, cbETH, rETH), WBTC, LINK, UNI, JitoSOL, mSOL… Sur Solana, les SOL stakés depuis l'adresse sont comptés à part.</li>
@@ -242,7 +242,7 @@ window.NIDPIE_GUIDE = {
     { id: 'wallets', icon: '🔗', title: 'Ledger and tracked addresses', body: `
       <p>Link a public address to a position: the quantity updates itself from the blockchain. Read-only: you are never asked for a private key or a recovery phrase.</p>
       <ul>
-        <li><b>Easiest: ⌕ Explore an address</b> (Portfolio page). Paste the address: NidPie reads everything on it (the network's coin, tokens, staking), with its value. Click <b>Track</b> next to a line: the position is prepared for you, just check and save.</li>
+        <li><b>Easiest: ⌕ Explore an address</b> (Portfolio page). Paste the address: NidPie reads everything on it (the network's coin, tokens, staking), with its value. Tick what you want to track (everything is ticked by default, "Select all" to flip) then <b>Track selection</b>: each crypto joins its position or creates one. Undo reverts it all.</li>
         <li>Or line by line: a position's window → <b>＋ Link an address</b> → network, token, address → "Check and link".</li>
         <li><b>Bitcoin</b>: preferably paste the account's public key (xpub or zpub), which covers all its addresses. In Ledger Live: the account → ⋯ → Edit account → Advanced.</li>
         <li><b>Ethereum</b>, <b>BNB Chain</b>, <b>Solana</b>: the receive address (Ledger Live → Receive). A 0x address is read on Ethereum and BNB Chain at once. Recognised tokens: stablecoins, liquid staked ETH (stETH, wstETH, cbETH, rETH), WBTC, LINK, UNI, JitoSOL, mSOL… On Solana, SOL staked from the address is counted separately.</li>
