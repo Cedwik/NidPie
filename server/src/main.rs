@@ -138,6 +138,7 @@ async fn main() {
         .route("/account/logout", post(account_logout))
         .route("/account/logout-all", post(account_logout_all))
         .route("/account/settings", axum::routing::put(account_settings))
+        .route("/account/avatar", get(avatar_get).put(avatar_put).delete(avatar_delete))
         .route("/backup", get(backup_download))
         .route("/restore", post(backup_restore))
         .route("/backups", get(backups_list))
@@ -545,6 +546,7 @@ async fn account_delete(State(st): State<AppState>, ConnectInfo(addr): ConnectIn
         st.accounts.write(&d);
     }
     st.spaces.remove(&me.id).await;
+    let _ = std::fs::remove_file(avatar_path(&st, &me.id));
     println!("[compte] compte supprimé ({})", me.id);
     Ok(Json(json!({ "ok": true })))
 }
@@ -561,6 +563,56 @@ async fn account_settings(State(st): State<AppState>, Extension(me): Extension<M
     d.open_signup = p.open_signup;
     st.accounts.write(&d);
     Ok(Json(json!({ "open_signup": d.open_signup })))
+}
+
+// -------------------------------------------------------------------- photo de profil
+/// Fichier de la photo : avatars/<identifiant interne nettoyé>.txt (image en « data URL »).
+fn avatar_path(st: &AppState, id: &str) -> std::path::PathBuf {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    std::path::Path::new(st.data_dir.as_str()).join("avatars").join(format!("{safe}.txt"))
+}
+
+async fn avatar_get(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!({ "data": std::fs::read_to_string(avatar_path(&st, &me.id)).ok() }))
+}
+
+#[derive(Deserialize)]
+struct AvatarPut {
+    data: String,
+}
+/// Photo envoyée par le site, déjà recadrée et réduite (256 × 256). Seuls PNG, JPEG et WebP
+/// de moins de 200 ko sont acceptés, et le contenu doit bien être une image de ce type.
+async fn avatar_put(State(st): State<AppState>, Extension(me): Extension<Me>, Json(p): Json<AvatarPut>) -> ApiResult {
+    use base64::Engine;
+    let bad = || err(StatusCode::BAD_REQUEST, "image refusée (PNG, JPEG ou WebP de moins de 200 ko)");
+    let (mime, b64) = p.data.strip_prefix("data:").and_then(|r| r.split_once(";base64,")).ok_or_else(bad)?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| bad())?;
+    let ok = bytes.len() <= 200 * 1024
+        && match mime {
+            "image/png" => bytes.starts_with(&[0x89, b'P', b'N', b'G']),
+            "image/jpeg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+            "image/webp" => bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+            _ => false,
+        };
+    if !ok {
+        return Err(bad());
+    }
+    let f = avatar_path(&st, &me.id);
+    let _ = std::fs::create_dir_all(f.parent().unwrap());
+    // on réécrit nous-mêmes la « data URL » à partir des octets vérifiés
+    let clean = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
+    std::fs::write(&f, clean).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "enregistrement impossible"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn avatar_delete(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {
+    let _ = std::fs::remove_file(avatar_path(&st, &me.id));
+    Json(json!({ "ok": true }))
 }
 
 // -------------------------------------------------------------------- sauvegardes

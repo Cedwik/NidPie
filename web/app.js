@@ -154,6 +154,7 @@ async function enterWith(token) {
   CODE = token;
   const r = await api('/auth/check'); S.version = r.version; S.buildDate = r.build_date;
   store.set('code', CODE); store.set('login_mode', loginMode);
+  if (started) { location.reload(); return; }   // changement de compte : on repart de zéro pour ne rien garder de l'autre compte
   $('#login').hidden = true; $('#loginPass').value = ''; $('#loginPass2').value = ''; $('#loginCode').value = '';
   start();
 }
@@ -1139,13 +1140,41 @@ $('#logoutAllBtn').addEventListener('click', async () => {
   try { await api('/account/logout-all', { method: 'POST' }); } catch {}
   store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin();
 });
+// ---------- photo de profil : recadrée en carré et réduite à 256 × 256 dans le navigateur avant l'envoi
+S.avatar = null;
+async function loadAvatar() { try { S.avatar = (await api('/account/avatar')).data || null; } catch { S.avatar = null; } showAvatar(); }
+function showAvatar() {
+  const b = $('#settingsBtn');
+  if (S.avatar) { b.innerHTML = `<img class="avatar-sm" src="${esc(S.avatar)}" alt="">`; b.classList.add('has-avatar'); }
+  else { b.textContent = '⚙'; b.classList.remove('has-avatar'); }
+}
+function avatarHtml(name, big) {
+  const cls = 'avatar' + (big ? ' big' : '');
+  return S.avatar ? `<img class="${cls}" src="${esc(S.avatar)}" alt="">` : `<span class="${cls} initials">${esc((name || '?').slice(0, 1).toUpperCase())}</span>`;
+}
+async function pickAvatar(file) {
+  if (!file || !file.type.startsWith('image/')) return toast(t('Choisissez une image.'));
+  try {
+    // lecture en « data URL » (les adresses blob: sont bloquées par la politique de sécurité du site)
+    const url = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(file); });
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error(t('Image illisible.'))); i.src = url; });
+    const side = Math.min(img.naturalWidth, img.naturalHeight), N = 256;
+    const c = document.createElement('canvas'); c.width = c.height = N;
+    c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, N, N);
+    let data = c.toDataURL('image/webp', 0.86);
+    if (!data.startsWith('data:image/webp')) data = c.toDataURL('image/jpeg', 0.86);
+    await api('/account/avatar', { method: 'PUT', body: { data } });
+    S.avatar = data; showAvatar(); renderAccount(); toast(t('Photo enregistrée ✓'));
+  } catch (x) { toast('⚠ ' + esc(t(x.message || "Image illisible."))); }
+}
 // ---------- mon compte
 async function renderAccount() {
   let a; try { a = await api('/account'); } catch { return; }
   S.account = a;
   const box = $('#accBox');
   const who = a.user ? t('Connecté en tant que {0}', a.user) : t('Propriétaire du serveur (code d\'accès)');
-  box.innerHTML = `<p><b>${esc(who)}</b>${a.owner ? ` <span class="plat-tag">${esc(t('propriétaire'))}</span>` : ''}</p>
+  box.innerHTML = `<div class="acc-head">${avatarHtml(a.user || 'P', true)}<div><p><b>${esc(who)}</b>${a.owner ? ` <span class="plat-tag">${esc(t('propriétaire'))}</span>` : ''}</p>
+      <div class="row wrap"><label class="btn tiny" for="avatarFile">📷 ${esc(t(S.avatar ? 'Changer la photo' : 'Ajouter une photo'))}</label>${S.avatar ? `<button type="button" class="btn tiny ghost" id="avatarDel">${esc(t('Retirer'))}</button>` : ''}<input type="file" id="avatarFile" accept="image/*" hidden></div></div></div>
     ${a.owner && !a.user ? `<p class="small dim">${esc(t('Choisissez un identifiant et un mot de passe pour vous connecter sans le code, sur le site comme dans les applis.'))}</p>` : ''}
     <form id="accPwForm" class="acc-form">
       ${a.owner && !a.user ? `<input id="accUser" autocomplete="username" autocapitalize="none" maxlength="32" placeholder="${esc(t('Identifiant'))}">` : ''}
@@ -1155,6 +1184,8 @@ async function renderAccount() {
     </form>
     ${a.owner ? `<label class="chk"><input type="checkbox" id="accSignup" ${a.open_signup ? 'checked' : ''}> ${esc(t('Inscriptions ouvertes'))} <span class="small dim">(${esc(t('{0} comptes sur ce serveur', a.users))})</span></label>` : ''}
     ${a.owner ? '' : `<button class="btn ghost danger" id="accDelete" type="button">${esc(t('Supprimer mon compte'))}</button>`}`;
+  $('#avatarFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; pickAvatar(f); });
+  $('#avatarDel')?.addEventListener('click', async () => { try { await api('/account/avatar', { method: 'DELETE' }); S.avatar = null; showAvatar(); renderAccount(); } catch (x) { toast('⚠ ' + esc(x.message)); } });
   $('#accPwForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = { new: $('#accNew').value, current: $('#accCur')?.value || '', username: $('#accUser')?.value.trim() || undefined };
@@ -2605,6 +2636,7 @@ async function start() {
   if (started) { $('#app').hidden = false; return; }
   started = true;
   $('#app').hidden = false;
+  loadAvatar();
   renderTfs(); initChart();
   try { await loadWatch(); } catch { return; }
   await loadPortfolio();

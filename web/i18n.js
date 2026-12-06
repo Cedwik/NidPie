@@ -200,6 +200,12 @@ const EN = {
   "Revenir à cette sauvegarde ? L'état actuel est gardé juste avant, au cas où.": "Go back to this backup? The current state is kept just before, just in case.",
   "Déconnecter tous mes appareils": "Sign out of all my devices",
   "Déconnecter tous vos appareils ? Il faudra vous reconnecter partout, y compris ici.": "Sign out of all your devices? You will need to sign in again everywhere, including here.",
+  "Choisissez une image.": "Choose an image.",
+  "Photo enregistrée ✓": "Photo saved ✓",
+  "Image illisible.": "Unreadable image.",
+  "Changer la photo": "Change photo",
+  "Ajouter une photo": "Add a photo",
+  "image refusée (PNG, JPEG ou WebP de moins de 200 ko)": "image refused (PNG, JPEG or WebP under 200 KB)",
   'Ma liste': 'My list', 'Tapez un nom ou un symbole': 'Type a name or a symbol', 'Choisissez un symbole dans la liste': 'Pick a symbol from the list',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',

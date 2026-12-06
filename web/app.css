@@ -671,3 +671,15 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .bk-auto summary { cursor: pointer; font-size: 13px; color: var(--dim); }
 .bk-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 220px; overflow-y: auto; }
 .bk-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--sep); font-size: 13px; }
+
+/* photo de profil */
+.avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.avatar.big { width: 64px; height: 64px; font-size: 26px; }
+.avatar.initials { background: var(--accent-soft); color: var(--accent); font-weight: 700; border: 1px solid var(--accent); }
+.acc-head { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
+.acc-head p { margin: 0 0 6px; }
+#settingsBtn.has-avatar { padding: 4px 0; }
+.avatar-sm { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; display: block; border: 1px solid var(--line-strong); }
+#accBox label.chk { display: flex; justify-content: flex-start; align-items: center; gap: 8px; width: auto; margin: 10px 0; font-size: 13px; }
+#accBox label.chk input { width: auto; margin: 0; flex: none; }
+#accBox .acc-form { margin: 10px 0 4px; padding: 0; }

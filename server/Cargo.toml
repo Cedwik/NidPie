@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 argon2 = "0.5"
 axum = "0.8"
+base64 = "0.22"
 chrono = "0.4.45"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 rand = "0.8"
