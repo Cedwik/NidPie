@@ -99,7 +99,7 @@
           <div id="portChart"></div>
           <p id="portHistNote" class="small dim ph-note"></p>
         </div>
-        <div class="panel-head single"><button id="addPosBtn" class="btn tiny wide">＋ Ajouter une position</button></div>
+        <div class="panel-head single two-btn"><button id="addPosBtn" class="btn tiny wide">＋ Position</button><button id="addBuyBtn" class="btn tiny wide primary">＋ Achat (DCA)</button></div>
         <div id="portTools" class="port-tools"></div>
         <ul id="portList" class="list"></ul>
       </section>
@@ -166,9 +166,28 @@
         <ul class="sp-list" id="posSymList" role="listbox" hidden></ul>
       </div>
       <div id="posSymErr" class="err small"></div></div>
-    <div class="field"><label for="posQty">Quantité détenue</label><input id="posQty" inputmode="decimal" placeholder="ex : 0,25" required></div>
-    <div class="field"><label for="posCost">Prix moyen d'achat (facultatif, pour calculer le gain)</label><input id="posCost" inputmode="decimal" placeholder="ex : 62 000"></div>
+    <div class="field"><label for="posQty">Quantité détenue</label><input id="posQty" inputmode="decimal" placeholder="ex : 0,25" ></div>
+    <div class="field"><label for="posCost">Prix moyen d'achat (facultatif, pour calculer le gain)</label><input id="posCost" inputmode="decimal" placeholder="ex : 62 000"><div class="small dim" id="posCalcHint" hidden>Calculés à partir de l'historique des achats ci-dessous.</div></div>
     <div class="field"><label for="posPlat">Plateforme (facultatif)</label><input id="posPlat" list="posPlatList" maxlength="40" autocomplete="off" placeholder="ex : Ledger, Coinbase, Trade Republic"><datalist id="posPlatList"></datalist><div class="plat-chips" id="posPlatChips"></div></div>
+    <div class="field ops-field">
+      <div class="ops-head"><label>Historique des achats (DCA)</label><button type="button" class="btn tiny" id="opAddBtn">＋ Achat ou vente</button></div>
+      <ul id="opList" class="op-list"></ul>
+      <div id="opForm" class="op-form" hidden>
+        <div class="seg small-seg" id="opKind"><button type="button" data-k="buy" class="active">Achat</button><button type="button" data-k="sell">Vente</button></div>
+        <div class="op-grid">
+          <label>Date<input type="date" id="opDate"></label>
+          <label>Plateforme<input id="opPlat" list="posPlatList" maxlength="40" autocomplete="off"></label>
+          <label>Quantité<input id="opQty" inputmode="decimal" autocomplete="off"></label>
+          <label>Prix unitaire <span class="op-cur"></span><input id="opPrice" inputmode="decimal" autocomplete="off"></label>
+          <label>Montant total <span class="op-cur"></span><input id="opTotal" inputmode="decimal" autocomplete="off"></label>
+          <label>Frais <span class="op-cur"></span><input id="opFee" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+        </div>
+        <div class="small dim" id="opHint">Remplissez deux des trois : quantité, prix unitaire, montant total. Le troisième se calcule.</div>
+        <div class="err small" id="opErr"></div>
+        <div class="row end"><button type="button" class="btn ghost" id="opCancel">Annuler</button><button type="button" class="btn primary" id="opSave">Ajouter à l'historique</button></div>
+      </div>
+      <input type="hidden" id="posOpsJson">
+    </div>
     <div class="field"><label for="posNote">Note (facultatif)</label><textarea id="posNote" class="autogrow" rows="1" maxlength="500" placeholder="ex : sur le Ledger"></textarea></div>
     <div class="row end"><button class="btn ghost danger-txt" type="button" id="posDel" hidden>Supprimer</button><span class="spacer"></span><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
   </form>

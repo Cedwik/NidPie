@@ -802,7 +802,7 @@ function updateHeaderQuote() {
   updateTitle();
 }
 // titre de l'onglet : suit la page affichée (graphique : symbole, prix et variation, comme TradingView)
-const PAGE_TITLE = { market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda' };
+const PAGE_TITLE = { market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda', plats: 'Mes plateformes' };
 const VIEW_TITLE = { watch: 'Liste de suivi', alarms: 'Alarmes', port: 'Portefeuille', notes: 'Notes', agenda: 'Agenda' };
 function updateTitle() {
   let name;
@@ -1245,7 +1245,29 @@ $('#notesBtn').addEventListener('click', () => { if (mobile()) setView('notes');
 
 // ============================================================ portefeuille
 S.positions = [];
-async function loadPortfolio() { try { S.positions = await api('/portfolio'); } catch { S.positions = []; } renderPortfolio(); }
+async function loadPortfolio() { try { S.positions = await api('/portfolio'); } catch { S.positions = []; } renderPortfolio(); loadPlats(); }
+// ---------- plateformes : mémo personnel (marche à suivre) et rappel de vérification, gardés sur le serveur
+S.plats = {};
+async function loadPlats() { try { S.plats = (await api('/platforms')) || {}; } catch {} }
+const savePlats = debounce(async () => { try { await api('/platforms', { method: 'PUT', body: S.plats }); const st = document.getElementById('platSaved'); if (st) st.textContent = t('Enregistré ✓'); } catch (e) { toast('⚠ ' + esc(e.message)); } }, 700);
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function platDue(info) {
+  if (!info?.every_days) return false;
+  if (!info.last_check) return true;
+  return (Date.now() - Date.parse(info.last_check + 'T00:00:00')) / 864e5 >= info.every_days;
+}
+// toutes les plateformes connues (positions + historiques d'achats + mémos), triées par valeur
+function platSummary() {
+  const m = {};
+  const get = (k) => (m[k] = m[k] || { name: k, value: 0, pos: [] });
+  for (const p of S.positions) {
+    const k = (p.platform || '').trim(); if (!k) continue;
+    const g = get(k); g.pos.push(p);
+    const q = S.quotes[p.symbol]; const v = q ? toEur(p.qty * q.price, q.currency) : null; if (v) g.value += v;
+  }
+  Object.keys(S.plats || {}).forEach(get);
+  return Object.values(m).map((g) => ({ ...g, info: S.plats[g.name] || {}, due: platDue(S.plats[g.name]) })).sort((a, b) => b.due - a.due || b.value - a.value || a.name.localeCompare(b.name));
+}
 function savePortfolio() {
   api('/portfolio', { method: 'PUT', body: S.positions }).catch((e) => toast('⚠ ' + esc(e.message)));
   renderPortfolio(); phSimCache = null;
@@ -1383,8 +1405,82 @@ function platforms() {
   return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
 }
 $('#posPlatChips').addEventListener('click', (e) => { const b = e.target.closest('[data-plat]'); if (b) { $('#posPlat').value = b.dataset.plat; $('#posPlat').dispatchEvent(new Event('input', { bubbles: true })); } });
-function openPosDialog(i = -1) {
+// ---------- historique des achats (DCA) : quantité et prix moyen en sont déduits (même calcul que le serveur)
+let posOps = [], opKind = 'buy';
+function computeOps(ops) {
+  let qty = 0, held = 0, spent = 0, priced = true;
+  for (const o of ops) {
+    if (o.kind === 'sell') { if (held > 0) { const part = Math.min(1, o.qty / held); spent -= spent * part; held -= Math.min(o.qty, held); } qty -= o.qty; }
+    else { qty += o.qty; held += o.qty; if (o.price != null) spent += o.price * o.qty + (o.fee || 0); else priced = false; }
+  }
+  return { qty: Math.max(0, Math.round(qty * 1e10) / 1e10), cost: priced && held > 0 ? spent / held : null, spent };
+}
+const numIn = (x) => (x == null || !isFinite(x) ? '' : String(+(+x).toPrecision(10)).replace('.', ','));
+const sortOps = () => posOps.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+function posCur() { return S.quotes[$('#posSym').value]?.currency || ''; }
+function renderOps() {
+  const cur = curSym(posCur());
+  $$('.op-cur').forEach((e) => { e.textContent = cur ? '(' + cur + ')' : ''; });
+  const dfmt = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString(LOC, { day: 'numeric', month: 'short', year: 'numeric' }) : t('Avant le suivi'));
+  $('#opList').innerHTML = posOps.map((o, i) => `<li class="op ${o.kind}">
+      <span class="op-d">${esc(dfmt(o.date))}</span>
+      <span class="op-q ${o.kind === 'sell' ? 'down' : 'up'}">${o.kind === 'sell' ? '−' : '+'}${fmt(o.qty, o.qty % 1 ? Math.min(8, (String(o.qty).split('.')[1] || '').length) : 0)}</span>
+      <span class="op-p">${o.price != null ? '× ' + fmtShort(o.price) + ' ' + esc(cur) : ''}${o.fee ? ` <small class="dim">+ ${fmtShort(o.fee)} ${esc(t('frais'))}</small>` : ''}</span>
+      <span class="op-pl">${esc(o.platform || '')}</span>
+      <button type="button" class="btn tiny" data-opdel="${i}" title="${esc(t('Supprimer'))}">✕</button></li>`).join('');
+  $('#posOpsJson').value = JSON.stringify(posOps);
+  const has = posOps.length > 0;
+  $('#posQty').readOnly = $('#posCost').readOnly = has;
+  $('#posCalcHint').hidden = !has;
+  if (has) { const c = computeOps(posOps); $('#posQty').value = numIn(c.qty); $('#posCost').value = c.cost != null ? numIn(c.cost) : ''; }
+}
+function opOpen(on) {
+  $('#opForm').hidden = !on; $('#opAddBtn').hidden = on; $('#opErr').textContent = '';
+  if (!on) return;
+  setOpKind('buy');
+  $('#opDate').value = new Date().toISOString().slice(0, 10);
+  $('#opPlat').value = $('#posPlat').value;
+  ['opQty', 'opPrice', 'opTotal', 'opFee'].forEach((id) => { $('#' + id).value = ''; });
+  const q = S.quotes[$('#posSym').value]; $('#opPrice').placeholder = q ? numIn(q.price) : '';
+  opPreview(); renderOps();
+}
+function setOpKind(k) { opKind = k; $$('#opKind button').forEach((b) => b.classList.toggle('active', b.dataset.k === k)); $('#opSave').textContent = t("Ajouter à l'historique"); }
+function opVals() {
+  const n = (id) => { const v = parsePrice($('#' + id).value); return v > 0 ? v : null; };
+  let qty = n('opQty'), price = n('opPrice'), total = n('opTotal');
+  if (qty && price && !total) total = qty * price;
+  else if (qty && total && !price) price = total / qty;
+  else if (price && total && !qty) qty = total / price;
+  return { qty, price, total, fee: n('opFee') };
+}
+function opPreview() {   // la valeur manquante s'affiche en gris dans sa case
+  const v = opVals(), set = (id, x) => { if (!$('#' + id).value) $('#' + id).placeholder = x ? '= ' + numIn(+x.toPrecision(8)) : ''; };
+  set('opQty', v.qty); set('opTotal', v.total);
+  if (!$('#opPrice').value) { const q = S.quotes[$('#posSym').value]; $('#opPrice').placeholder = v.price && $('#opQty').value && $('#opTotal').value ? '= ' + numIn(+v.price.toPrecision(8)) : q ? numIn(q.price) : ''; }
+}
+['opQty', 'opPrice', 'opTotal', 'opFee'].forEach((id) => $('#' + id).addEventListener('input', opPreview));
+$('#opKind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) setOpKind(b.dataset.k); });
+$('#opAddBtn').addEventListener('click', () => opOpen(true));
+$('#opCancel').addEventListener('click', () => opOpen(false));
+$('#opList').addEventListener('click', (e) => { const b = e.target.closest('[data-opdel]'); if (b) { posOps.splice(+b.dataset.opdel, 1); renderOps(); } });
+$('#opSave').addEventListener('click', () => {
+  const v = opVals();
+  if (!v.qty) { $('#opErr').textContent = t('Indiquez la quantité, ou le montant et le prix unitaire.'); return; }
+  if (!v.price && opKind === 'buy' && !confirm(t("Sans prix, le prix moyen d'achat ne pourra pas être calculé. Ajouter quand même ?"))) return;
+  if (!posOps.length) {   // première opération sur une position existante : on garde ce qui était déjà détenu comme « solde de départ »
+    const q0 = parsePrice($('#posQty').value), c0 = parsePrice($('#posCost').value);
+    if (q0 > 0) posOps.push({ id: uid(), date: '', kind: 'start', qty: q0, price: c0 > 0 ? c0 : null, fee: null, platform: $('#posPlat').value.trim(), note: '' });
+  }
+  if (opKind === 'sell' && v.qty > computeOps(posOps).qty + 1e-12) { $('#opErr').textContent = t('Vous vendez plus que la quantité détenue.'); return; }
+  posOps.push({ id: uid(), date: $('#opDate').value, kind: opKind, qty: v.qty, price: v.price, fee: v.fee, platform: $('#opPlat').value.trim(), note: '' });
+  sortOps();
+  if (!$('#posPlat').value.trim() && $('#opPlat').value.trim()) $('#posPlat').value = $('#opPlat').value.trim();
+  opOpen(false); renderOps();
+});
+
+function openPosDialog(i = -1, buy = false) {
   posEdit = i; const p = S.positions[i];
+  posOps = (p?.ops || []).map((o) => ({ ...o }));
   if (p) setPick(p.symbol, p.name);
   else setPick(S.symbol, S.watch.find((w) => w.symbol === S.symbol)?.name || S.name);
   $('#posSymList').hidden = true;
@@ -1395,14 +1491,19 @@ function openPosDialog(i = -1) {
   const plats = platforms();
   $('#posPlatList').innerHTML = [...new Set([...plats, ...PLAT_SUGGEST])].map((x) => `<option value="${esc(x)}">`).join('');
   $('#posPlatChips').innerHTML = plats.slice(0, 8).map((x) => `<button type="button" class="chip" data-plat="${esc(x)}">${esc(x)}</button>`).join('');
-  $('#posTitle').textContent = p ? 'Modifier la position' : 'Nouvelle position';
+  $('#posTitle').textContent = t(p ? 'Modifier la position' : buy ? 'Nouvel achat' : 'Nouvelle position');
   $('#posDel').hidden = !p;
+  $('#opForm').hidden = true; $('#opAddBtn').hidden = false;
+  renderOps();
   posDlg.showModal();
   $('#posSymList').hidden = true;   // showModal donne le focus au symbole : on ne déroule pas la liste d'office
   autogrow($('#posNote'));
-  $('#posQty').focus();
+  if (buy) { opOpen(true); $('#posSymInput').focus(); } else $('#posQty').focus();
 }
+// le symbole change : devise et cours proposés dans le formulaire d'achat suivent
+$('#posSymInput').addEventListener('blur', () => setTimeout(() => { if (!$('#opForm').hidden) opPreview(); renderOps(); }, 160));
 $('#addPosBtn').addEventListener('click', () => openPosDialog());
+$('#addBuyBtn').addEventListener('click', () => openPosDialog(-1, true));
 $('#portTools').addEventListener('click', (e) => {
   const s = e.target.closest('[data-psort]'), f = e.target.closest('[data-pplat]');
   if (s) {   // 1er clic : plus grand en haut (A→Z pour nom et plateforme), 2e : inverse, 3e : ordre manuel
@@ -1415,13 +1516,24 @@ $('#portTools').addEventListener('click', (e) => {
 $('#portList').addEventListener('click', (e) => { if (e.target.closest('a[href]')) return; const li = e.target.closest('[data-i]'); if (li) openPosDialog(+li.dataset.i); });
 $('#posForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  const qty = parsePrice($('#posQty').value); if (!(qty > 0)) return toast('Quantité invalide');
+  if (!$('#opForm').hidden && (parsePrice($('#opQty').value) > 0 || parsePrice($('#opTotal').value) > 0)) { $('#opSave').click(); if (!$('#opForm').hidden) return; }   // achat saisi mais pas encore ajouté
+  const qty = parsePrice($('#posQty').value); if (!(qty > 0) && !posOps.length) return toast('Quantité invalide');
   const cost = parsePrice($('#posCost').value);
   const sym = $('#posSym').value;
   if (!sym) { $('#posSymErr').textContent = t('Choisissez un symbole dans la liste'); return $('#posSymInput').focus(); }
   const name = pick.name || S.watch.find((w) => w.symbol === sym)?.name || sym;
-  const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty, cost: cost > 0 ? cost : null, note: $('#posNote').value.trim(), platform: $('#posPlat').value.trim() };
-  if (posEdit >= 0) S.positions[posEdit] = pos; else S.positions.push(pos);
+  const plat = $('#posPlat').value.trim();
+  const calc = posOps.length ? computeOps(posOps) : null;
+  const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty: calc ? calc.qty : qty, cost: calc ? calc.cost : cost > 0 ? cost : null, note: $('#posNote').value.trim(), platform: plat, ops: posOps };
+  // nouvel achat sur un symbole déjà détenu au même endroit : il rejoint la position existante au lieu d'en créer une deuxième
+  const twin = posEdit < 0 && posOps.length ? S.positions.find((p) => p.symbol === sym && (p.platform || '') === plat) : null;
+  if (twin) {
+    const base = twin.ops?.length ? twin.ops : twin.qty > 0 ? [{ id: uid(), date: '', kind: 'start', qty: twin.qty, price: twin.cost ?? null, fee: null, platform: twin.platform || '', note: '' }] : [];
+    twin.ops = [...base, ...posOps.filter((o) => o.kind !== 'start')].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const c = computeOps(twin.ops); twin.qty = c.qty; twin.cost = c.cost;
+    if (pos.note && !twin.note) twin.note = pos.note;
+    toast(t('Ajouté à votre position {0}', shortSym(sym) + (plat ? ' · ' + plat : '')));
+  } else if (posEdit >= 0) S.positions[posEdit] = pos; else S.positions.push(pos);
   posDlg.close(); savePortfolio(); refreshQuotes();
 });
 $('#posDel').addEventListener('click', () => {
@@ -1738,7 +1850,7 @@ function newsHtml() {
 // ============================================================ accueil (vue d'ensemble)
 const sparks = {};   // symbole -> { at, vals }
 // page affichée gardée dans l'adresse : un rechargement revient au même endroit
-const PAGE_SLUG = { market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda' };
+const PAGE_SLUG = { market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda', plats: 'plateformes' };
 function saveRoute() {
   let h = '';
   if (!$('#home').hidden) h = 'accueil' + (S.homePage ? '/' + PAGE_SLUG[S.homePage] + (S.homePage === 'market' && S.marketFilter !== 'all' ? '-' + S.marketFilter : '') : '');
@@ -1812,7 +1924,8 @@ function renderHome() {
         ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>`],
         ['port', `<div class="h-box" data-page="port" data-hkey="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${fmt(total, 2)} €</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${portDay().eur >= 0 ? '+' : ''}${fmt(portDay().eur, 2)} € ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>`],
         ['alarms', `<div class="h-box" data-page="alarms" data-hkey="alarms"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-page="alarms">${esc(t('Détails'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>`],
-        ['agenda', `<div class="h-box" data-page="agenda" data-hkey="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>`]
+        ['agenda', `<div class="h-box" data-page="agenda" data-hkey="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>`],
+        ['plats', `<div class="h-box" data-page="plats" data-hkey="plats"><h3>${esc(t('Mes plateformes'))}<button data-page="plats">${esc(t('Détails'))} ›</button></h3>${platSummary().slice(0, 5).map((p) => `<button class="h-row" data-page="plats"><div class="w-sym"><span class="plat-tag">${esc(p.name)}</span>${p.due ? ` <span class="due-badge">${esc(t('à vérifier'))}</span>` : ''}</div><div class="small">${p.value ? fmt(p.value, 0) + ' €' : ''}</div></button>`).join('') || none('Indiquez la plateforme de vos positions, ou ouvrez cette page pour noter votre marche à suivre.')}</div>`]
       ], 'today', (x) => x[0]).map((x) => x[1]).join('')}
     </div>
     <div class="h-sec">${esc(t('Actualité'))}</div>
@@ -1898,6 +2011,7 @@ function openDetail(page) {
   if (page === 'market') loadSparks(S.watch.slice(0, 40)).then(renderHome);
   if (page === 'port') { loadPortHistory().then(() => { renderHome(); drawPortDetailChart(); }); }
   if (page === 'agenda') loadAgenda(true).then(renderHome);
+  if (page === 'plats') loadPlats().then(() => { S.platsFull = true; renderHome(); });
   if (page === 'alarms') loadAlarms().then(renderHome);
 }
 async function loadSparks(list) {
@@ -2008,7 +2122,7 @@ function renderDetail() {
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
     }
-    wrap(detailHead(t('Portefeuille'), esc(t('Valeurs converties en euros')), `<button class="btn primary" data-hact="addpos">＋ ${esc(t('Ajouter une position'))}</button>`) + `<div id="hpTop">${top}</div>
+    wrap(detailHead(t('Portefeuille'), esc(t('Valeurs converties en euros')), `<div class="hd-acts"><button class="btn" data-hact="addpos">＋ ${esc(t('Position'))}</button><button class="btn primary" data-hact="addbuy">＋ ${esc(t('Achat (DCA)'))}</button></div>`) + `<div id="hpTop">${top}</div>
       <div class="h-box hd-chartbox"><div class="ph-bar" id="hpSeg">${seg}</div><div id="hpChart"></div><p id="hpNote" class="small dim ph-note"></p></div>
       <div id="hpBottom">${table}</div>`);
     drawPortDetailChart();
@@ -2034,6 +2148,40 @@ function renderDetail() {
     return;
   }
 
+  const PLAT_GUIDE = [["Le staking en bref", ["Staker, c'est immobiliser des cryptos pour aider un réseau à fonctionner, en échange de récompenses.", "Pour récupérer des cryptos stakées, il faut souvent une période de déblocage : de quelques jours à plusieurs semaines selon le réseau. Pendant ce temps, elles ne rapportent plus et ne peuvent pas être vendues.", "Sur une plateforme (Coinbase, Kraken…), la plateforme stake pour vous et garde une commission. Sur un Ledger, vous choisissez vous-même le validateur dans l'application officielle.", "Notez dans le mémo de la plateforme : quoi, combien, depuis quand, et comment l'arrêter."]], ["Avant chaque envoi", ["Le réseau doit être le même des deux côtés (par exemple Ethereum vers Ethereum). Un mauvais réseau peut faire perdre les fonds.", "Pour un premier envoi vers une nouvelle adresse, faites d'abord un petit envoi de test.", "Vérifiez les premiers et les derniers caractères de l'adresse après l'avoir collée.", "Certaines plateformes demandent un mémo ou un tag en plus de l'adresse : sans lui, les fonds peuvent ne pas arriver."]], ["Phrase de récupération", ["Ne la tapez jamais sur un site, un ordinateur ou un téléphone, et ne la prenez jamais en photo.", "Personne n'a de raison légitime de vous la demander : ni Ledger, ni une plateforme, ni un support technique.", "Ne l'écrivez pas non plus dans les mémos de NidPie : ils sont enregistrés sur votre serveur, pas sur papier."]], ["Garder une trace", ["Ajoutez chaque achat ou vente avec sa date, son prix et ses frais : NidPie en déduit votre quantité et votre prix moyen.", "Cet historique aide aussi à préparer ses obligations fiscales. Renseignez-vous auprès d'un conseiller ou du SPF Finances pour votre situation."]], ["À vérifier de temps en temps", ["Les récompenses de staking arrivent-elles toujours ?", "La plateforme a-t-elle changé ses conditions, ses frais ou la liste des cryptos proposées ?", "Le Ledger est-il à jour ? Faites les mises à jour uniquement depuis l'application officielle.", "Retirez les anciennes autorisations données à des applications ou des sites que vous n'utilisez plus."]]];
+  if (p === 'plats') {
+    const list = platSummary();
+    const card = (g) => {
+      const i = g.info || {};
+      const last = i.last_check ? new Date(i.last_check + 'T12:00:00').toLocaleDateString(LOC, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+      return `<div class="plat-card ${g.due ? 'due' : ''}" data-plat="${esc(g.name)}">
+        <div class="pc-head"><b>${esc(g.name)}</b><span class="pc-val" data-pval="${esc(g.name)}">${g.value ? fmt(g.value, 2) + ' €' : ''}</span>${g.due ? `<span class="due-badge">${esc(t('à vérifier'))}</span>` : ''}</div>
+        ${g.pos.length ? `<div class="pc-pos">${g.pos.map((p) => `<button class="pc-sym" data-sym="${esc(p.symbol)}">${logoHtml(p.symbol, 'sm')} ${esc(shortSym(p.symbol))}</button>`).join('')}</div>` : ''}
+        <label class="small dim">${esc(t('Ma marche à suivre'))}</label>
+        <textarea class="autogrow pc-memo" data-pmemo="${esc(g.name)}" rows="2" maxlength="5000" placeholder="${esc(t('ex : stacking ETH depuis mars, déblocage 7 jours, retrait vers le Ledger par le réseau Ethereum…'))}">${esc(i.memo || '')}</textarea>
+        <div class="pc-links">${noteLinks(i.memo || '').map((l) => linkify(l)).join('')}</div>
+        <div class="pc-foot">
+          <label class="small">${esc(t('Rappel'))} <select data-pevery="${esc(g.name)}">${[[0, 'aucun'], [7, 'chaque semaine'], [30, 'chaque mois'], [90, 'tous les 3 mois'], [180, 'tous les 6 mois']].map(([d, l]) => `<option value="${d}" ${+(i.every_days || 0) === d ? 'selected' : ''}>${esc(t(l))}</option>`).join('')}</select></label>
+          <span class="small dim">${last ? esc(t('Vérifié le {0}', last)) : ''}</span>
+          <button class="btn tiny" data-hact="pcheck" data-v="${esc(g.name)}">✓ ${esc(t("Vérifié aujourd'hui"))}</button>
+        </div></div>`;
+    };
+    if (document.getElementById('platPage') && !S.platsFull) {   // rafraîchissement des cours : on ne touche pas aux mémos en cours de saisie
+      list.forEach((g) => { const el = document.querySelector(`[data-pval="${CSS.escape(g.name)}"]`); if (el) el.textContent = g.value ? fmt(g.value, 2) + ' €' : ''; });
+      return;
+    }
+    S.platsFull = false;
+    wrap(detailHead(t('Mes plateformes'), esc(t('Votre marche à suivre et vos rappels, plateforme par plateforme'))) + `<div id="platPage">
+      <div class="plat-warn small">🔒 ${esc(t("N'écrivez jamais ici votre phrase de récupération, vos mots de passe ou vos codes : ces mémos sont enregistrés sur votre serveur."))} <span id="platSaved" class="dim"></span></div>
+      <div class="plat-grid">${list.map(card).join('')}
+        <div class="plat-card add"><label class="small dim" for="platNew">${esc(t('Ajouter une plateforme'))}</label><div class="row"><input id="platNew" list="posPlatList" maxlength="40" placeholder="${esc(t('ex : Ledger, Coinbase, Trade Republic'))}"><button class="btn" data-hact="padd">＋</button></div></div>
+      </div>
+      <div class="h-sec">${esc(t('Guide : les bons réflexes'))}</div>
+      <div class="guide">${PLAT_GUIDE.map(([h, items], k) => `<details ${S.guideOpen?.[k] ? 'open' : ''} data-gk="${k}"><summary>${esc(t(h))}</summary><ul>${items.map((x) => `<li>${esc(t(x))}</li>`).join('')}</ul></details>`).join('')}</div>
+    </div>`);
+    $$('#platPage textarea.autogrow').forEach(autogrow);
+    return;
+  }
   if (p === 'agenda') {
     const ev = agendaEvents();
     const rel = (ts) => { const d = Math.round((ts - Date.now() / 1000) / 86400); return d <= 0 ? t("aujourd'hui") : d === 1 ? t('demain') : t('dans {0} j', d); };
@@ -2164,7 +2312,14 @@ async function detailAction(a, v) {
   if (a === 'pp') { S.phPer = +v; store.set('ph_per', S.phPer); renderHome(); return drawPortDetailChart(); }
   if (a.startsWith('col') || a === 'sortoff') return colAction(a, v);
   if (a === 'platf') { S.platFilter = v === '__all' || S.platFilter === v ? null : v; return renderHome(); }
+  if (a === 'pcheck') { (S.plats[v] = S.plats[v] || { memo: '', every_days: 0, last_check: '' }).last_check = todayKey(); savePlats(); S.platsFull = true; return renderHome(); }
+  if (a === 'padd') {
+    const name = $('#platNew').value.trim(); if (!name) return $('#platNew').focus();
+    if (!S.plats[name]) S.plats[name] = { memo: '', every_days: 0, last_check: '' };
+    savePlats(); S.platsFull = true; return renderHome();
+  }
   if (a === 'addpos') return openPosDialog();
+  if (a === 'addbuy') return openPosDialog(-1, true);
   if (a === 'editpos') return openPosDialog(+v);
   if (a === 'delpos') {
     const pos = S.positions[+v]; if (!pos || !confirm(t('Supprimer la position {0} ?', shortSym(pos.symbol)))) return;
@@ -2188,6 +2343,22 @@ async function loadHomeData() {
   }));
   renderHome();
 }
+// mémos et rappels des plateformes
+$('#home').addEventListener('input', (e) => {
+  const m = e.target.closest('[data-pmemo]'); if (!m) return;
+  const k = m.dataset.pmemo; (S.plats[k] = S.plats[k] || { memo: '', every_days: 0, last_check: '' }).memo = m.value;
+  autogrow(m); const st = document.getElementById('platSaved'); if (st) st.textContent = '…';
+  const links = m.parentElement.querySelector('.pc-links'); if (links) links.innerHTML = noteLinks(m.value).map((l) => linkify(l)).join('');
+  savePlats();
+});
+$('#home').addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-pevery]'); if (!sel) return;
+  const k = sel.dataset.pevery; (S.plats[k] = S.plats[k] || { memo: '', every_days: 0, last_check: '' }).every_days = +sel.value;
+  if (+sel.value && !S.plats[k].last_check) S.plats[k].last_check = todayKey();   // le premier rappel tombe dans la période choisie
+  savePlats(); S.platsFull = true; renderHome();
+});
+$('#home').addEventListener('toggle', (e) => { const d = e.target.closest?.('details[data-gk]'); if (d) (S.guideOpen = S.guideOpen || {})[d.dataset.gk] = d.open; }, true);
+$('#home').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'platNew') { e.preventDefault(); detailAction('padd'); } });
 // « NidPie » ramène toujours à la vue d'ensemble (même depuis une page détaillée)
 $('#homeBtn').addEventListener('click', () => { if (!$('#home').hidden && S.homePage) openDetail(null); else if ($('#home').hidden) showHome(true); else { $('#home').scrollTop = 0; } });
 // les commandes du graphique (unités de temps, comparer, indicateurs…) referment l'accueil

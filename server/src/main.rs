@@ -17,7 +17,7 @@ use market::Market;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use store::{Alarm, Group, Position, Snapshot, Store, WatchItem, new_id, now};
+use store::{Alarm, Group, PlatformInfo, Position, Snapshot, Store, WatchItem, new_id, now};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::Instant;
@@ -101,6 +101,7 @@ async fn main() {
         .route("/auth/check", get(auth_check))
         .route("/portfolio", get(get_portfolio).put(put_portfolio))
         .route("/portfolio/history", get(portfolio_history))
+        .route("/platforms", get(get_platforms).put(put_platforms))
         .route("/calendar", get(calendar))
         .route("/news", get(get_news))
         .route("/notes", get(get_note).put(put_note))
@@ -441,11 +442,46 @@ async fn put_portfolio(State(st): State<AppState>, Json(list): Json<Vec<Position
             p.note = p.note.chars().take(500).collect();
             p.platform = p.platform.trim().chars().take(40).collect();
             p.name = p.name.chars().take(120).collect();
+            p.ops = std::mem::take(&mut p.ops)
+                .into_iter()
+                .filter(|o| o.qty.is_finite() && o.qty > 0.0 && matches!(o.kind.as_str(), "buy" | "sell" | "start"))
+                .filter(|o| o.price.is_none_or(|x| x.is_finite() && x >= 0.0) && o.fee.is_none_or(|x| x.is_finite() && x >= 0.0))
+                .take(2000)
+                .map(|mut o| {
+                    o.id = o.id.chars().take(40).collect();
+                    o.date = o.date.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
+                    o.platform = o.platform.trim().chars().take(40).collect();
+                    o.note = o.note.chars().take(300).collect();
+                    o
+                })
+                .collect();
+            // ordre chronologique (le solde de départ, sans date, en premier)
+            p.ops.sort_by(|a, b| a.date.cmp(&b.date));
+            p.apply_ops();
             p
         })
         .collect();
     st.store.save(&mut d);
     Json(json!(d.positions))
+}
+async fn get_platforms(State(st): State<AppState>) -> Json<Value> {
+    Json(json!(st.store.data.read().await.platforms))
+}
+async fn put_platforms(State(st): State<AppState>, Json(map): Json<HashMap<String, PlatformInfo>>) -> Json<Value> {
+    let mut d = st.store.data.write().await;
+    d.platforms = map
+        .into_iter()
+        .map(|(k, mut v)| {
+            v.memo = v.memo.chars().take(5000).collect();
+            v.every_days = v.every_days.min(366);
+            v.last_check = v.last_check.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
+            (k.trim().chars().take(40).collect::<String>(), v)
+        })
+        .filter(|(k, _)| !k.is_empty())
+        .take(60)
+        .collect();
+    st.store.save(&mut d);
+    Json(json!(d.platforms))
 }
 async fn portfolio_history(State(st): State<AppState>) -> Json<Value> {
     Json(json!(st.store.data.read().await.portfolio_history))
@@ -790,6 +826,25 @@ async fn alarm_loop(st: AppState) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn achats_dca() {
+        use crate::store::Op;
+        let op = |kind: &str, qty: f64, price: Option<f64>, fee: Option<f64>| Op { id: String::new(), date: String::new(), kind: kind.into(), qty, price, fee, platform: String::new(), note: String::new() };
+        let mut p = crate::store::Position { id: "x".into(), symbol: "BTC".into(), name: String::new(), qty: 0.0, cost: None, note: String::new(), platform: String::new(), ops: vec![] };
+        p.ops = vec![op("buy", 1.0, Some(100.0), None), op("buy", 1.0, Some(200.0), Some(10.0))];
+        p.apply_ops();
+        assert_eq!(p.qty, 2.0);
+        assert_eq!(p.cost, Some(155.0));
+        p.ops.push(op("sell", 0.5, Some(300.0), None));
+        p.apply_ops();
+        assert_eq!(p.qty, 1.5);
+        assert!((p.cost.unwrap() - 155.0).abs() < 1e-9, "une vente ne change pas le prix moyen");
+        p.ops.push(op("buy", 0.5, None, None));
+        p.apply_ops();
+        assert_eq!(p.qty, 2.0);
+        assert_eq!(p.cost, None, "un achat sans prix rend le prix moyen inconnu");
+    }
+
     use super::{fmt_price, host_ok, html, lock_time, same, weak_code};
     #[test]
     fn hotes_et_blocage() {

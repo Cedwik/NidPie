@@ -66,6 +66,72 @@ pub struct Position {
     /// où se trouvent les fonds (Ledger, Coinbase, Trade Republic…), facultatif
     #[serde(default)]
     pub platform: String,
+    /// historique des achats et ventes (DCA) ; s'il n'est pas vide, quantité et prix moyen en sont déduits
+    #[serde(default)]
+    pub ops: Vec<Op>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Op {
+    pub id: String,
+    /// AAAA-MM-JJ ; vide pour le « solde de départ » (position qui existait avant le suivi)
+    #[serde(default)]
+    pub date: String,
+    /// "buy", "sell" ou "start"
+    pub kind: String,
+    pub qty: f64,
+    /// prix unitaire dans la devise du symbole
+    #[serde(default)]
+    pub price: Option<f64>,
+    #[serde(default)]
+    pub fee: Option<f64>,
+    #[serde(default)]
+    pub platform: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+impl Position {
+    /// Quantité et prix moyen d'achat déduits de l'historique (méthode du prix moyen pondéré :
+    /// les achats et leurs frais font le prix moyen, les ventes réduisent la quantité sans le changer).
+    pub fn apply_ops(&mut self) {
+        if self.ops.is_empty() {
+            return;
+        }
+        let (mut qty, mut held, mut spent, mut priced) = (0.0_f64, 0.0_f64, 0.0_f64, true);
+        for o in &self.ops {
+            if o.kind == "sell" {
+                if held > 0.0 {
+                    let part = (o.qty / held).min(1.0);
+                    spent -= spent * part;
+                    held -= o.qty.min(held);
+                }
+                qty -= o.qty;
+            } else {
+                qty += o.qty;
+                held += o.qty;
+                match o.price {
+                    Some(p) => spent += p * o.qty + o.fee.unwrap_or(0.0),
+                    None => priced = false,
+                }
+            }
+        }
+        self.qty = (qty.max(0.0) * 1e10).round() / 1e10;
+        self.cost = if priced && held > 0.0 { Some(spent / held) } else { None };
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PlatformInfo {
+    /// mémo personnel : marche à suivre, où sont les fonds, staking… (jamais de phrase de récupération)
+    #[serde(default)]
+    pub memo: String,
+    /// rappel de vérification, en jours (0 = aucun)
+    #[serde(default)]
+    pub every_days: u32,
+    /// date de la dernière vérification (AAAA-MM-JJ)
+    #[serde(default)]
+    pub last_check: String,
 }
 
 /// Valeur du portefeuille un jour donné (en euros).
@@ -103,6 +169,9 @@ pub struct Data {
     pub positions: Vec<Position>,
     #[serde(default)]
     pub portfolio_history: Vec<Snapshot>,
+    /// Mémo et rappel par plateforme
+    #[serde(default)]
+    pub platforms: HashMap<String, PlatformInfo>,
     /// Notes par symbole
     #[serde(default)]
     pub notes: HashMap<String, String>,
@@ -136,6 +205,7 @@ impl Default for Data {
             drawings: HashMap::new(),
             positions: vec![],
             portfolio_history: vec![],
+            platforms: HashMap::new(),
             notes: HashMap::new(),
             telegram: Telegram::default(),
             access_code: String::new(),
