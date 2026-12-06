@@ -18,7 +18,21 @@
 <body>
 
 <!-- Écran de connexion -->
-<div id="login" class="screen" hidden>
+<div id="login" class="screen landing" hidden>
+ <div class="land-wrap">
+  <section class="land-intro">
+    <div class="land-brand"><img src="icons/icon-192.png" alt=""><span>NidPie</span></div>
+    <h2 class="land-title">Du nid-de-pie, gardez l'œil sur votre trésor.</h2>
+    <p class="land-sub">Cryptos, actions et indices suivis au même endroit, avec vos alarmes, votre portefeuille et vos achats. Sur ordinateur, téléphone et barre Windows.</p>
+    <ul class="land-feats">
+      <li><span class="lf-i">📈</span><div><b>Graphiques complets</b><p>Bougies de 1 minute à 3 mois, indicateurs, dessins et comparaison de deux courbes.</p></div></li>
+      <li><span class="lf-i">🔔</span><div><b>Alarmes de prix</b><p>Un seuil ou une variation en pourcentage, et l'alerte arrive sur Telegram, même site fermé.</p></div></li>
+      <li><span class="lf-i">💼</span><div><b>Portefeuille et DCA</b><p>Achats datés, prix moyen calculé tout seul, gains et répartition par plateforme.</p></div></li>
+      <li><span class="lf-i">🔗</span><div><b>Ledger en lecture seule</b><p>Reliez une adresse publique : les quantités se mettent à jour depuis la blockchain.</p></div></li>
+      <li><span class="lf-i">📱</span><div><b>Partout avec vous</b><p>Site installable, appli Android avec widget, bandeau de prix pour Windows.</p></div></li>
+      <li><span class="lf-i">🔒</span><div><b>Vos données restent chez vous</b><p>Serveur personnel, comptes séparés, sauvegardes quotidiennes et mode discret.</p></div></li>
+    </ul>
+  </section>
   <form id="loginForm" class="login-card">
     <div class="logo-big"><img src="icons/icon-192.png" alt=""></div>
     <h1>NidPie</h1>
@@ -42,6 +56,7 @@
     <button class="btn primary" type="submit" id="loginGo">Se connecter</button>
     <p id="loginErr" class="err"></p>
   </form>
+ </div>
 </div>
 
 <div id="app" hidden>

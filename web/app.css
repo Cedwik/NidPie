@@ -735,3 +735,26 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
 .w-item .op-q { text-align: right; }
 .link-tag { font-size: 11px; margin-left: 4px; opacity: .8; }
+
+/* page d'accueil des visiteurs (écran de connexion) */
+.screen.landing { overflow-y: auto; place-items: start center; padding: 6vh 20px 40px; }
+.land-wrap { width: min(1080px, 100%); display: grid; grid-template-columns: 1.35fr 1fr; gap: 48px; align-items: center; min-height: 80vh; }
+.land-brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+.land-brand img { width: 44px; height: 44px; border-radius: 11px; }
+.land-title { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.15; margin: 22px 0 12px; letter-spacing: -.5px; }
+.land-sub { color: var(--dim); font-size: 15px; line-height: 1.55; margin: 0 0 26px; max-width: 54ch; }
+.land-feats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px; }
+.land-feats li { display: flex; gap: 12px; align-items: flex-start; }
+.land-feats b { font-size: 14px; }
+.land-feats p { margin: 3px 0 0; color: var(--dim); font-size: 13px; line-height: 1.45; }
+.lf-i { flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; font-size: 17px; }
+.landing .login-card { width: 100%; max-width: 360px; justify-self: center; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 26px 22px; box-shadow: 0 24px 60px var(--shadow); }
+.landing .login-card .logo-big { display: none; }
+@media (max-width: 860px) {
+  .screen.landing { padding: 24px 16px 40px; }
+  .land-wrap { grid-template-columns: 1fr; gap: 28px; min-height: 0; }
+  .landing .login-card { order: -1; max-width: 420px; }
+  .land-title { margin-top: 14px; }
+  .land-feats { grid-template-columns: 1fr; }
+}
+.landing .login-card #loginUser, .landing .login-card #loginPass, .landing .login-card #loginPass2 { font-size: 15px; letter-spacing: 0; text-align: left; }
