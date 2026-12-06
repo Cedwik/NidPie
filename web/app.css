@@ -805,3 +805,20 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
   .ex-q { grid-column: 2; grid-row: 2; flex-direction: row; gap: 8px; align-items: baseline; justify-content: flex-start; }
   .ex-a { grid-column: 3; grid-row: 1 / span 2; min-width: 0; }
 }
+
+/* version du site, en bas à gauche */
+.ver-badge { position: fixed; left: 10px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 25; display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--dim); font-size: 11px; line-height: 1.4; cursor: pointer; backdrop-filter: blur(6px); }
+.ver-badge:hover { color: var(--text); border-color: var(--line-strong); }
+.ver-badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+.ver-badge.s-ok i { background: var(--up); }
+.ver-badge.s-build i, .ver-badge.s-install i, .ver-badge.s-down i { background: var(--accent); animation: verpulse 1.4s ease-in-out infinite; }
+.ver-badge.s-reload { color: var(--text); border-color: var(--accent); }
+.ver-badge.s-reload i { background: var(--accent); }
+@keyframes verpulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .ver-badge i { animation: none !important; } }
+@media (max-width: 860px) {
+  .ver-badge { bottom: calc(var(--nav-h) + 54px + env(safe-area-inset-bottom)); left: 8px; font-size: 10.5px; }
+  .ver-badge.s-ok .vb-t, .ver-badge.s-unknown .vb-t { display: none; }
+}

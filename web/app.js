@@ -2910,9 +2910,55 @@ $('#langSel').addEventListener('change', (e) => {
 
 // ============================================================ démarrage
 let started = false;
+// ---------- version du site, en bas à gauche : à jour, mise à jour en préparation, en cours d'installation, à recharger
+const PAGE_V = (document.querySelector('link[href*="app.css?v="]')?.getAttribute('href') || '').split('v=')[1] || '';
+let verState = 'ok', verNext = null;
+function renderVerBadge() {
+  const b = $('#verBadge'), v = S.version;
+  if (!v) { b.hidden = true; return; }
+  const txt = {
+    dev: t('version de développement'),
+    ok: t('à jour'),
+    build: t('mise à jour en préparation'),
+    install: t("n° {0} en cours d'installation", verNext),
+    reload: t('nouvelle version installée · recharger'),
+    down: t('serveur en redémarrage…'),
+    unknown: '',
+  }[verState];
+  b.className = 'ver-badge s-' + verState;
+  b.innerHTML = `<i></i>${esc(v === 'dev' ? 'dev' : 'v' + v)}${txt ? `<span class="vb-t"> · ${esc(txt)}</span>` : ''}`;
+  b.title = verState === 'reload' ? t('Cliquez pour charger la nouvelle version') : t('Version du site · cliquez pour les détails');
+  b.hidden = false;
+}
+async function checkVerBadge() {
+  if (document.hidden) return;
+  try {
+    const p = await fetch('api/ping', { cache: 'no-store' }).then((r) => { if (!r.ok) throw 0; return r.json(); });
+    S.version = p.version; S.buildDate = p.build_date;
+  } catch { verState = 'down'; return renderVerBadge(); }
+  if (S.version === 'dev') { verState = 'dev'; return renderVerBadge(); }
+  if (PAGE_V && PAGE_V !== '__V__' && PAGE_V !== S.version) { verState = 'reload'; return renderVerBadge(); }
+  try {
+    const r = await fetch('https://api.github.com/repos/Cedwik/Vigie/actions/runs?branch=main&per_page=6').then((x) => { if (!x.ok) throw 0; return x.json(); });
+    const runs = r.workflow_runs || [], cur = +S.version;
+    const okMax = Math.max(0, ...runs.filter((x) => x.conclusion === 'success').map((x) => x.run_number));
+    const building = runs.some((x) => x.status !== 'completed' && x.run_number > cur);
+    if (okMax > cur) { verState = 'install'; verNext = okMax; }
+    else verState = building ? 'build' : 'ok';
+  } catch { verState = 'unknown'; }
+  renderVerBadge();
+}
+$('#verBadge').addEventListener('click', () => {
+  if (verState === 'reload') return location.reload();
+  openSettings(); setTab('data');
+  $('#verInst')?.scrollIntoView({ block: 'center' });
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVerBadge(); });
+
 async function start() {
   if (started) { $('#app').hidden = false; return; }
   started = true;
+  renderVerBadge(); checkVerBadge(); setInterval(checkVerBadge, 3 * 60 * 1000);
   $('#app').hidden = false;
   loadAvatar();
   renderTfs(); initChart();
