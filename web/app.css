@@ -225,7 +225,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-siz
 .r-kind { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 11px; color: var(--dim); text-align: right; }
 .r-kind b { display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--bg); color: var(--text); font-weight: 600; margin-bottom: 3px; }
 
-#toast { position: fixed; left: 50%; bottom: calc(24px + var(--nav-h)); transform: translateX(-50%) translateY(20px); background: var(--pop); border: 1px solid var(--line-strong); padding: 10px 16px; border-radius: 10px; z-index: 100; opacity: 0; transition: .25s; pointer-events: none; max-width: 90vw; font-size: 13px; }
+#toast { position: fixed; display: flex; align-items: center; gap: 12px; left: 50%; bottom: calc(24px + var(--nav-h)); transform: translateX(-50%) translateY(20px); background: var(--pop); border: 1px solid var(--line-strong); padding: 10px 16px; border-radius: 10px; z-index: 100; opacity: 0; transition: .25s; pointer-events: none; max-width: 90vw; font-size: 13px; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 #toast.alarm { border-color: var(--accent); background: color-mix(in srgb, var(--pop) 80%, var(--accent) 20%); }
 
@@ -493,7 +493,7 @@ button.hd-row:hover { background: var(--panel2); }
 
 .hd-row[role=button] { cursor: pointer; }
 .hd-row[role=button]:hover { background: var(--panel2); }
-.hd-edit { margin-left: auto; display: flex; gap: 4px; padding-left: 8px; opacity: .55; }
+.hd-edit { display: flex; gap: 4px; justify-content: flex-end; opacity: .55; }
 .hd-row:hover .hd-edit, .hd-edit:focus-within { opacity: 1; }
 .hd-edit .btn.tiny { padding: 2px 7px; font-size: 12px; }
 @media (max-width: 860px) { .hd-edit { opacity: 1; } }
@@ -639,3 +639,18 @@ input[readonly] { opacity: .75; cursor: default; }
 .guide details { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 14px; }
 .guide summary { cursor: pointer; font-weight: 600; }
 .guide ul { margin: 8px 0 2px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; color: var(--text); }
+
+/* message avec « Annuler » */
+#toast.undo { pointer-events: auto; }
+.undo-btn { background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 7px; padding: 4px 10px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.undo-btn:hover { background: var(--accent-soft); }
+
+.hd-table.port .hd-row > span.hd-actcell { display: flex !important; justify-content: flex-end; }
+.hd-edit .btn.tiny { min-width: 28px; min-height: 26px; }
+@media (max-width: 760px) { .hd-edit .btn.tiny { min-width: 34px; min-height: 32px; } }
+
+/* mode discret */
+body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s; }
+#privBtn .slash { display: none; }
+#privBtn[aria-pressed="true"] { color: var(--accent); }
+#privBtn[aria-pressed="true"] .slash { display: inline; }
