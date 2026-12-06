@@ -581,3 +581,14 @@ a.nlink:hover { text-decoration-thickness: 2px; }
 .notes-links:empty { display: none; }
 .hd-n small.plat-m { display: none; }
 @media (max-width: 760px) { .hd-n small.plat-m { display: block; color: var(--accent); } }
+
+/* onglet Portefeuille : tri et filtre par plateforme */
+.port-tools { padding: 6px 12px 8px; border-bottom: 1px solid var(--sep); display: flex; flex-direction: column; gap: 6px; }
+.port-tools:empty { display: none; }
+.pt-row { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.pt-row::-webkit-scrollbar { display: none; }
+.pt-row > .small { flex: none; min-width: 64px; }
+.pt-chip { flex: none; font-size: 12px; padding: 5px 11px; min-height: 30px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--dim); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; }
+.pt-chip:hover { color: var(--text); }
+.pt-chip.active { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.p-item .w-sym .plat-tag { margin-left: 6px; font-size: 10.5px; padding: 1px 7px; vertical-align: 1px; font-weight: 500; }

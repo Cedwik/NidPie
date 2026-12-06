@@ -1276,7 +1276,8 @@ function renderPortfolio() {
       const cE = toEur(p.cost * p.qty, cur);
       if (cE != null && vEur != null) { totalCost += cE; costValue += vEur; nCost++; }
     }
-    return { p, q, cur, value, vEur, pnl, pnlPct };
+    const day = q && vEur != null ? vEur * q.change_pct / (100 + q.change_pct) : null;
+    return { idx: S.positions.indexOf(p), p, q, cur, value, vEur, pnl, pnlPct, pnlEur: p.cost && vEur != null ? vEur - (toEur(p.cost * p.qty, cur) ?? vEur) : null, day };
   });
   const totalPnl = nCost && totalCost ? costValue - totalCost : null;
   const segs = rows.filter((r) => r.vEur > 0).map((r) => `<span style="flex:${r.vEur};background:hsl(${hue(baseOf(r.p.symbol))} 55% 52%)" title="${esc(shortSym(r.p.symbol))} ${(r.vEur / total * 100).toFixed(1)} %"></span>`).join('');
@@ -1285,10 +1286,30 @@ function renderPortfolio() {
     ${totalPnl != null ? `<div class="${totalPnl >= 0 ? 'up' : 'down'} ps-pnl">${totalPnl >= 0 ? '+' : ''}${fmt(totalPnl, 2)} € (${fmtPct(totalPnl / totalCost * 100)})${nCost < S.positions.length ? ' <span class="dim small">sur les positions avec prix d\'achat</span>' : ''}</div>` : ''}
     <div class="ps-bar">${segs}</div>
     <div class="dim small">Dollars convertis en euros au cours ${S.quotes['EURUSD=X'] ? 'EUR/USD ' + fmt(S.quotes['EURUSD=X'].price, 4) : '(en attente)'}.</div>`;
-  ul.innerHTML = rows.map(({ p, q, cur, value, vEur, pnl, pnlPct }, i) => `
-    <li class="p-item" data-i="${i}">
+  // tri (même réglage que le tableau de l'accueil) et filtre par plateforme
+  const srt = store.get('port_sort', null);
+  const KEYS = { sym: (r) => shortSym(r.p.symbol), plat: (r) => r.p.platform || null, value: (r) => r.vEur, day: (r) => r.day, dayPct: (r) => r.q?.change_pct ?? null, gain: (r) => r.pnlEur, gainPct: (r) => r.pnlPct, qty: (r) => r.p.qty, share: (r) => r.vEur };
+  if (srt && KEYS[srt.col]) {
+    const key = KEYS[srt.col];
+    rows.sort((a, b) => { const x = key(a), y = key(b);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * srt.dir; });
+  }
+  const plats = platforms();
+  if (S.platFilter != null && !plats.includes(S.platFilter) && !(S.platFilter === '' && S.positions.some((p) => !p.platform))) S.platFilter = null;
+  const shown = S.platFilter != null ? rows.filter((r) => (r.p.platform || '') === S.platFilter) : rows;
+  const sortBtns = [['value', 'Valeur'], ['dayPct', 'Jour'], ['gain', 'Gain'], ['sym', 'Nom'], ['plat', 'Plateforme']];
+  const curCol = srt && KEYS[srt.col] ? (srt.col === 'share' ? 'value' : srt.col === 'day' ? 'dayPct' : srt.col === 'gainPct' ? 'gain' : srt.col) : null;
+  $('#portTools').innerHTML = `<div class="pt-row"><span class="small dim">${esc(t('Trier'))}</span>
+      ${sortBtns.map(([k, l]) => `<button class="pt-chip ${curCol === k ? 'active' : ''}" data-psort="${k}">${esc(t(l))}${curCol === k ? `<i class="sort-ar">${srt.dir > 0 ? '▲' : '▼'}</i>` : ''}</button>`).join('')}</div>
+    ${plats.length ? `<div class="pt-row"><span class="small dim">${esc(t('Plateforme'))}</span>
+      <button class="pt-chip ${S.platFilter == null ? 'active' : ''}" data-pplat="__all">${esc(t('Toutes'))}</button>
+      ${plats.map((k) => `<button class="pt-chip ${S.platFilter === k ? 'active' : ''}" data-pplat="${esc(k)}">${esc(k)}</button>`).join('')}
+      ${S.positions.some((p) => !p.platform) ? `<button class="pt-chip ${S.platFilter === '' ? 'active' : ''}" data-pplat="">${esc(t('Non précisée'))}</button>` : ''}</div>` : ''}`;
+  ul.innerHTML = shown.map(({ idx, p, q, cur, value, vEur, pnl, pnlPct }) => `
+    <li class="p-item" data-i="${idx}">
       ${logoHtml(p.symbol)}
-      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + linkify(p.note) : ''}</div></div>
+      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}${p.platform ? ` <span class="plat-tag">${esc(p.platform)}</span>` : ''}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0)} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + linkify(p.note) : ''}</div></div>
       <div class="right"><div class="w-price">${value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
       <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? fmt(vEur / total * 100, 1) + ' % du total' : '') : `${pnl >= 0 ? '+' : ''}${fmt(pnl, 2)} (${fmtPct(pnlPct)})`}</div></div>
     </li>`).join('');
@@ -1382,6 +1403,15 @@ function openPosDialog(i = -1) {
   $('#posQty').focus();
 }
 $('#addPosBtn').addEventListener('click', () => openPosDialog());
+$('#portTools').addEventListener('click', (e) => {
+  const s = e.target.closest('[data-psort]'), f = e.target.closest('[data-pplat]');
+  if (s) {   // 1er clic : plus grand en haut (A→Z pour nom et plateforme), 2e : inverse, 3e : ordre manuel
+    const col = s.dataset.psort, cur = store.get('port_sort', null), first = col === 'sym' || col === 'plat' ? 1 : -1;
+    store.set('port_sort', cur?.col !== col ? { col, dir: first } : cur.dir === first ? { col, dir: -first } : null);
+  }
+  if (f) S.platFilter = f.dataset.pplat === '__all' ? null : f.dataset.pplat;
+  if (s || f) { renderPortfolio(); renderHome(); }
+});
 $('#portList').addEventListener('click', (e) => { if (e.target.closest('a[href]')) return; const li = e.target.closest('[data-i]'); if (li) openPosDialog(+li.dataset.i); });
 $('#posForm').addEventListener('submit', (e) => {
   e.preventDefault();

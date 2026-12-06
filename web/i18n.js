@@ -78,6 +78,7 @@ const EN = {
   'Trier': 'Sort', 'Cliquer pour trier, glisser pour déplacer': 'Click to sort, drag to move', 'Total': 'Total', 'Ordre manuel': 'Manual order', 'Glissez les lignes pour les ranger': 'Drag rows to reorder', 'Investi': 'Invested', 'Gain %': 'Gain %',
   'Plateforme': 'Platform', 'Plateforme (facultatif)': 'Platform (optional)', 'ex : Ledger, Coinbase, Trade Republic': 'e.g. Ledger, Coinbase, Trade Republic', 'Par plateforme': 'By platform', 'Non précisée': 'Not set', 'Tout afficher': 'Show all',
   'Liens': 'Links',
+  'Jour': 'Day', 'Nom': 'Name', 'Toutes': 'All',
   'Ma liste': 'My list', 'Tapez un nom ou un symbole': 'Type a name or a symbol', 'Choisissez un symbole dans la liste': 'Pick a symbol from the list',
   // notes
   "Vos notes et analyses sur ce symbole : niveaux clés, scénario, raisons d'achat…\n\nEnregistrement automatique.": 'Your notes and analysis on this symbol: key levels, scenario, reasons to buy…\n\nSaved automatically.',
