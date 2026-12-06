@@ -75,6 +75,14 @@ Ajout des comptes avec inscription libre et des sauvegardes. Mesures prises :
 
 Tests automatiques ajoutés : `comptes` (identifiants, mots de passe, jetons) et `achats_dca`.
 
+## Adresses suivies (Ledger) et gestion des comptes
+
+- **Lecture seule** : seules des adresses publiques ou des clés publiques étendues (xpub/ypub/zpub) sont acceptées. Aucune clé privée ni phrase de récupération n'est jamais demandée. Une xpub révèle toutes les adresses d'un compte (donc son solde et son historique) : elle reste sur votre serveur, dans le fichier de votre compte.
+- **Pas de requête vers un hôte arbitraire** : les services interrogés sont fixes (mempool.space, nœuds publics publicnode.com, nœud public Solana, Taostats). La forme de l'adresse est vérifiée avant d'être placée dans une adresse web (alphanumérique, hexadécimal ou base58 selon le réseau).
+- **Clé Taostats** : gardée dans le fichier de votre compte, jamais renvoyée en entier au navigateur.
+- **Gestion des comptes** : seul le propriétaire voit la liste des comptes (identifiant, dates, nombre d'appareils, jamais les empreintes de mot de passe) et peut supprimer un compte. Son propre compte ne peut pas être supprimé.
+- Test automatique : `derivation_bip84` vérifie le calcul des adresses Bitcoin sur le vecteur officiel BIP84 ; `adresses` vérifie le contrôle de forme des adresses.
+
 ## Risques restants (choix assumés ou à votre charge)
 
 1. **HTTP en clair sur le réseau local** : le code d'accès circule en clair sur votre Wi-Fi. Hors de chez vous, utilisez l'adresse HTTPS de Tailscale (`tailscale serve`). **N'ouvrez jamais le port 8420 sur votre box.**

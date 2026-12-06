@@ -1238,7 +1238,9 @@ async function renderAccount() {
   $('#accDeleteRow').hidden = a.owner;
   $('#adminBox').innerHTML = a.owner ? `<h3>${esc(t('Serveur (propriétaire)'))}</h3>
     <label class="chk"><input type="checkbox" id="accSignup" ${a.open_signup ? 'checked' : ''}> ${esc(t('Inscriptions ouvertes'))}</label>
-    <p class="small dim">${esc(t('{0} comptes sur ce serveur', a.users))}. ${esc(t("Fermez les inscriptions si personne d'autre ne doit créer de compte."))}</p>` : '';
+    <p class="small dim">${esc(t('{0} comptes sur ce serveur', a.users))}. ${esc(t("Fermez les inscriptions si personne d'autre ne doit créer de compte."))}</p>
+    <details class="bk-auto" id="usersBox"><summary>${esc(t('Gérer les comptes'))}</summary><div id="usersList" class="users-list"></div></details>` : '';
+  if (a.owner) $('#usersBox').addEventListener('toggle', (e) => { if (e.target.open) renderUsers(); });
   $('#avatarFile').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; pickAvatar(f); });
   $('#avatarDel')?.addEventListener('click', async () => { try { await api('/account/avatar', { method: 'DELETE' }); S.avatar = null; showAvatar(); renderAccount(); } catch (x) { toast('⚠ ' + esc(x.message)); } });
   $('#accPwForm').addEventListener('submit', async (e) => {
@@ -1253,6 +1255,20 @@ async function renderAccount() {
     try { await api('/account', { method: 'DELETE', body: { password: pw } }); store.set('code', ''); CODE = ''; settingsDlg.close(); showLogin(); } catch (x) { toast('⚠ ' + esc(t(x.message))); }
   };
 }
+// ---------- gestion des comptes (propriétaire)
+async function renderUsers() {
+  let list = []; try { list = await api('/admin/users'); } catch (x) { $('#usersList').textContent = x.message; return; }
+  const when = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+  $('#usersList').innerHTML = `<div class="ul-row ul-head small dim"><span>${esc(t('Identifiant'))}</span><span>${esc(t('Créé le'))}</span><span>${esc(t('Dernière activité'))}</span><span>${esc(t('Appareils'))}</span><span></span></div>` +
+    list.map((u) => `<div class="ul-row"><span><b>${esc(u.username || t('(sans identifiant)'))}</b>${u.owner ? ` <span class="plat-tag">${esc(t('propriétaire'))}</span>` : ''}</span>
+      <span class="small">${esc(when(u.created))}</span><span class="small">${esc(u.last_seen ? when(u.last_seen) : t('jamais'))}</span><span class="small">${u.sessions}</span>
+      <span>${u.owner ? '' : `<button class="btn tiny danger" data-udel="${esc(u.id)}" data-uname="${esc(u.username)}">${esc(t('Supprimer'))}</button>`}</span></div>`).join('');
+}
+$('#adminBox').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-udel]'); if (!b) return;
+  if (!confirm(t('Supprimer définitivement le compte « {0} » et toutes ses données ? C\'est irréversible.', b.dataset.uname))) return;
+  try { await api('/admin/users/' + encodeURIComponent(b.dataset.udel), { method: 'DELETE' }); toast(t('Compte supprimé')); renderUsers(); renderAccount(); } catch (x) { toast('⚠ ' + esc(x.message)); }
+});
 // ---------- sauvegardes
 $('#bkDownload').addEventListener('click', async () => {
   try {
@@ -1483,6 +1499,14 @@ function platSummary() {
   Object.keys(S.plats || {}).forEach(get);
   return Object.values(m).map((g) => ({ ...g, info: S.plats[g.name] || {}, due: platDue(S.plats[g.name]) })).sort((a, b) => b.due - a.due || b.value - a.value || a.name.localeCompare(b.name));
 }
+async function refreshWallets(manual) {
+  try {
+    if (manual) toast(t('Lecture des adresses…'));
+    const r = await api('/wallets/refresh', { method: 'POST' });
+    S.positions = await api('/portfolio'); renderPortfolio(); renderHome();
+    if (manual) toast(r.changed ? t('{0} position(s) mise(s) à jour', r.changed) : t('Aucun changement sur vos adresses'));
+  } catch (x) { if (manual) toast('⚠ ' + esc(x.message)); }
+}
 function savePortfolio() {
   api('/portfolio', { method: 'PUT', body: S.positions }).catch((e) => toast('⚠ ' + esc(e.message)));
   renderPortfolio(); phSimCache = null;
@@ -1547,7 +1571,7 @@ function renderPortfolio() {
   ul.innerHTML = shown.map(({ idx, p, q, cur, value, vEur, pnl, pnlPct }) => `
     <li class="p-item" data-i="${idx}">
       ${logoHtml(p.symbol)}
-      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}${p.platform ? ` <span class="plat-tag">${esc(p.platform)}</span>` : ''}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${PV(fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0))} × ${q ? moneyFrom(q.price, cur) : '…'}${p.note ? ' · ' + linkify(p.note) : ''}</div></div>
+      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}${p.platform ? ` <span class="plat-tag">${esc(p.platform)}</span>` : ''}${p.wallets?.length ? `<span class="link-tag" title="${esc(t('Quantité suivie automatiquement sur la blockchain'))}">🔗</span>` : ''}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${PV(fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0))} × ${q ? moneyFrom(q.price, cur) : '…'}${p.note ? ' · ' + linkify(p.note) : ''}</div></div>
       <div class="right"><div class="w-price pv">${vEur != null ? money(vEur) : value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
       <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? fmt(vEur / total * 100, 1) + ' % du total' : '') : `${PV(toEur(pnl, cur) != null ? moneySigned(toEur(pnl, cur)) : (pnl >= 0 ? '+' : '') + fmt(pnl, 2))} (${fmtPct(pnlPct)})`}</div></div>
     </li>`).join('');
@@ -1648,7 +1672,9 @@ function renderOps() {
   const has = posOps.length > 0;
   $('#posQty').readOnly = $('#posCost').readOnly = has;
   $('#posCalcHint').hidden = !has;
+  if (typeof posWallets !== 'undefined' && posWallets.length) { $('#posQty').readOnly = true; $('#posCalcHint').hidden = false; }
   if (has) { const c = computeOps(posOps); $('#posQty').value = numIn(c.qty); $('#posCost').value = c.cost != null ? numIn(c.cost) : ''; }
+  if (posWallets.length) renderWallets();   // la blockchain fait foi pour la quantité
 }
 function opOpen(on) {
   $('#opForm').hidden = !on; $('#opAddBtn').hidden = on; $('#opErr').textContent = '';
@@ -1694,9 +1720,81 @@ $('#opSave').addEventListener('click', () => {
   opOpen(false); renderOps();
 });
 
+// ---------- adresses suivies (Ledger, lecture seule)
+let posWallets = [], wAssets = null;
+const CHAIN_NAME = { btc: 'Bitcoin', eth: 'Ethereum', bsc: 'BNB Smart Chain', sol: 'Solana', tao: 'Bittensor' };
+const W_HINT = {
+  btc: "Mieux qu'une adresse : la clé publique du compte (xpub ou zpub), qui couvre toutes ses adresses. Dans Ledger Live : le compte → ⋯ → Modifier le compte → Avancé.",
+  eth: "L'adresse 0x… de votre compte Ethereum dans Ledger Live (Recevoir).",
+  bsc: "L'adresse 0x… de votre compte BNB Smart Chain dans Ledger Live (Recevoir).",
+  sol: "L'adresse de votre compte Solana dans Ledger Live (Recevoir). Les SOL stakés ne sont pas comptés.",
+  tao: "L'adresse 5… de votre portefeuille Bittensor. Libre et staké sont comptés. Il faut une clé gratuite Taostats.",
+};
+function wGuess(sym) {
+  const b = shortSym(sym || '').toUpperCase();
+  if (b.startsWith('BTC')) return ['btc', 'native']; if (b.startsWith('ETH')) return ['eth', 'native']; if (b.startsWith('BNB')) return ['bsc', 'native'];
+  if (b.startsWith('CAKE')) return ['bsc', 'CAKE']; if (b.startsWith('SOL')) return ['sol', 'native']; if (b.startsWith('TAO')) return ['tao', 'native'];
+  if (b.startsWith('USDC')) return ['eth', 'USDC']; if (b.startsWith('USDT')) return ['eth', 'USDT'];
+  return ['btc', 'native'];
+}
+function wFillAssets(chain, sel) {
+  const list = (wAssets || []).filter((a) => a.chain === chain);
+  $('#wAsset').innerHTML = list.map((a) => `<option value="${esc(a.asset)}">${esc(a.asset === 'native' ? t('Monnaie du réseau') + ' · ' + a.label : a.label)}</option>`).join('');
+  if (sel) $('#wAsset').value = sel;
+  $('#wHint').textContent = t(W_HINT[chain] || '');
+  $('#wTao').hidden = chain !== 'tao';
+}
+const shortAddr = (a) => (a.length > 16 ? a.slice(0, 8) + '…' + a.slice(-6) : a);
+const qtyTxt = (q) => fmt(q, Math.min(8, Math.max(2, (String(+q.toFixed(8)).split('.')[1] || '').length)));
+function renderWallets() {
+  $('#wList').innerHTML = posWallets.map((w, i) => `<li class="op w-item">
+      <span class="op-d">${esc(CHAIN_NAME[w.chain] || w.chain)}${w.asset !== 'native' ? ' · ' + esc(w.asset) : ''}</span>
+      <span class="op-pl mono" title="${esc(w.address)}">${esc(shortAddr(w.address))}</span>
+      <span class="op-q ${w.error ? 'down' : ''}" title="${esc(w.error || '')}">${w.error ? '⚠ ' + esc(t('erreur de lecture')) : w.last != null ? qtyTxt(w.last) : '…'}</span>
+      <span></span><button type="button" class="btn tiny" data-wdel="${i}" title="${esc(t('Retirer'))}">✕</button></li>`).join('');
+  const has = posWallets.length > 0;
+  $('.w-intro').hidden = has;
+  $('#posOpsJson').value = JSON.stringify([posOps, posWallets]);
+  if (has) {
+    $('#posQty').readOnly = true; $('#posCalcHint').hidden = false;
+    $('#posCalcHint').textContent = t('Quantité lue sur la blockchain : elle se met à jour toute seule toutes les 15 minutes.');
+    if (posWallets.every((w) => w.last != null)) $('#posQty').value = numIn(posWallets.reduce((x, w) => x + w.last, 0));
+  } else {
+    $('#posCalcHint').textContent = t("Calculés à partir de l'historique des achats ci-dessous.");
+    if (!posOps.length) { $('#posQty').readOnly = false; $('#posCalcHint').hidden = true; }
+  }
+}
+async function wOpen(on) {
+  $('#wForm').hidden = !on; $('#wAddBtn').hidden = on; $('#wErr').textContent = '';
+  if (!on) return;
+  if (!wAssets) { try { wAssets = await api('/wallets/assets'); } catch { wAssets = []; } }
+  const [c, a] = wGuess($('#posSym').value);
+  $('#wChain').value = c; wFillAssets(c, a); $('#wAddr').value = ''; $('#wTaoKey').value = '';
+  $('#wAddr').focus();
+}
+$('#wAddBtn').addEventListener('click', () => wOpen(true));
+$('#wCancel').addEventListener('click', () => wOpen(false));
+$('#wChain').addEventListener('change', (e) => wFillAssets(e.target.value));
+$('#wList').addEventListener('click', (e) => { const b = e.target.closest('[data-wdel]'); if (b) { posWallets.splice(+b.dataset.wdel, 1); renderWallets(); renderOps(); } });
+$('#wSave').addEventListener('click', async () => {
+  const chain = $('#wChain').value, asset = $('#wAsset').value, address = $('#wAddr').value.trim();
+  if (!address) { $('#wErr').textContent = t('Collez une adresse.'); return; }
+  const btn = $('#wSave'); btn.disabled = true; btn.textContent = t('Vérification…'); $('#wErr').textContent = '';
+  try {
+    if (chain === 'tao' && $('#wTaoKey').value.trim()) await api('/wallets/taostats', { method: 'PUT', body: { key: $('#wTaoKey').value.trim() } });
+    const r = await api('/wallets/check', { method: 'POST', body: { chain, address, asset } });
+    posWallets.push({ id: uid().replace(/[^a-z0-9]/gi, ''), chain, address, asset, last: r.balance, checked: 0, error: '' });
+    wOpen(false); renderWallets();
+    toast(t('Adresse reliée : solde lu {0}', qtyTxt(r.balance)));
+  } catch (x) { $('#wErr').textContent = t(x.message); }
+  finally { btn.disabled = false; btn.textContent = t('Vérifier et relier'); }
+});
+
 function openPosDialog(i = -1, buy = false) {
   posEdit = i; const p = S.positions[i];
   posOps = (p?.ops || []).map((o) => ({ ...o }));
+  posWallets = (p?.wallets || []).map((w) => ({ ...w }));
+  $('#wForm').hidden = true; $('#wAddBtn').hidden = false;
   if (p) setPick(p.symbol, p.name);
   else setPick(S.symbol, S.watch.find((w) => w.symbol === S.symbol)?.name || S.name);
   $('#posSymList').hidden = true;
@@ -1710,7 +1808,7 @@ function openPosDialog(i = -1, buy = false) {
   $('#posTitle').textContent = t(p ? 'Modifier la position' : buy ? 'Nouvel achat' : 'Nouvelle position');
   $('#posDel').hidden = !p;
   $('#opForm').hidden = true; $('#opAddBtn').hidden = false;
-  renderOps();
+  renderOps(); renderWallets();
   posDlg.showModal();
   $('#posSymList').hidden = true;   // showModal donne le focus au symbole : on ne déroule pas la liste d'office
   autogrow($('#posNote'));
@@ -1741,7 +1839,7 @@ $('#posForm').addEventListener('submit', (e) => {
   const plat = $('#posPlat').value.trim();
   const before = snapPositions();
   const calc = posOps.length ? computeOps(posOps) : null;
-  const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty: calc ? calc.qty : qty, cost: calc ? calc.cost : cost > 0 ? cost : null, note: $('#posNote').value.trim(), platform: plat, ops: posOps };
+  const pos = { id: posEdit >= 0 ? S.positions[posEdit].id : uid(), symbol: sym, name, qty: calc ? calc.qty : qty, cost: calc ? calc.cost : cost > 0 ? cost : null, note: $('#posNote').value.trim(), platform: plat, ops: posOps, wallets: posWallets };
   // nouvel achat sur un symbole déjà détenu au même endroit : il rejoint la position existante au lieu d'en créer une deuxième
   const twin = posEdit < 0 && posOps.length ? S.positions.find((p) => p.symbol === sym && (p.platform || '') === plat) : null;
   if (twin) {
@@ -1753,6 +1851,7 @@ $('#posForm').addEventListener('submit', (e) => {
   } else if (posEdit >= 0) { S.positions[posEdit] = pos; undoPositions(before, esc(t('Position {0} modifiée', shortSym(sym)))); }
   else { S.positions.push(pos); undoPositions(before, esc(t('Position {0} ajoutée', shortSym(sym)))); }
   posDlg.close(); savePortfolio(); refreshQuotes();
+  if (posWallets.length) setTimeout(refreshWallets, 800);   // premier relevé tout de suite
 });
 $('#posDel').addEventListener('click', () => {
   if (posEdit < 0) return;
@@ -2368,7 +2467,7 @@ function renderDetail() {
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
     }
-    wrap(detailHead(t('Portefeuille'), esc(fxNote()), `<div class="hd-acts"><button class="btn" data-hact="addpos">＋ ${esc(t('Position'))}</button><button class="btn primary" data-hact="addbuy">＋ ${esc(t('Achat (DCA)'))}</button></div>`) + `<div id="hpTop">${top}</div>
+    wrap(detailHead(t('Portefeuille'), esc(fxNote()), `<div class="hd-acts"><button class="btn" data-hact="addpos">＋ ${esc(t('Position'))}</button><button class="btn primary" data-hact="addbuy">＋ ${esc(t('Achat (DCA)'))}</button>${S.positions.some((p) => p.wallets?.length) ? `<button class="btn" data-hact="wrefresh" title="${esc(t('Relire les adresses suivies'))}">↻ ${esc(t('Adresses'))}</button>` : ''}</div>`) + `<div id="hpTop">${top}</div>
       <div class="h-box hd-chartbox"><div class="ph-bar" id="hpSeg">${seg}</div><div id="hpChart"></div><p id="hpNote" class="small dim ph-note"></p></div>
       <div id="hpBottom">${table}</div>`);
     drawPortDetailChart();
@@ -2491,7 +2590,7 @@ const PORT_COLS = {
   gain:  { label: 'Gain', pv: true, w: '1.3fr', sort: (r) => r.gain, cell: (r) => [r.gain != null ? moneySigned(r.gain) + ' <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t("prix d'achat ?")) + '</small>', updn(r.gain || 0)],
            total: (rows) => { const w = rows.filter((r) => r.gain != null); if (!w.length) return ''; const g = sum(w, (r) => r.gain), c = sum(w, (r) => r.cost); return moneySigned(g) + ' <small>' + (c ? fmtPct(g / c * 100) : '') + '</small>'; },
            totalCls: (rows) => updn(sum(rows, (r) => r.gain)) },
-  plat:  { label: 'Plateforme', w: '1fr', sort: (r) => (r.pos.platform || null), cell: (r) => [r.pos.platform ? `<span class="plat-tag">${esc(r.pos.platform)}</span>` : '<small class="dim">—</small>', 'plat-cell'] },
+  plat:  { label: 'Plateforme', w: '1fr', sort: (r) => (r.pos.platform || null), cell: (r) => [(r.pos.platform ? `<span class="plat-tag">${esc(r.pos.platform)}</span>` : '<small class="dim">—</small>') + (r.pos.wallets?.length ? `<span class="link-tag" title="${esc(t('Quantité suivie automatiquement sur la blockchain'))}">🔗</span>` : ''), 'plat-cell'] },
   gainPct:{ label: 'Gain %', w: '.8fr', sort: (r) => r.gainPct, cell: (r) => [r.gainPct != null ? fmtPct(r.gainPct) : '<small class="dim">—</small>', updn(r.gainPct || 0)] },
   share: { label: 'Part', w: '1fr', sort: (r) => r.v, cell: (r, total) => [`<span class="hd-bar"><i style="width:${total && r.v ? (r.v / total * 100).toFixed(1) : 0}%"></i></span>${total && r.v ? fmt(r.v / total * 100, 1) + ' %' : ''}`, ''], total: (rows) => S.portTotal ? fmt(sum(rows, (r) => r.v) / S.portTotal * 100, 1) + ' %' : '' },
 };
@@ -2566,6 +2665,7 @@ async function detailAction(a, v) {
   }
   if (a === 'addpos') return openPosDialog();
   if (a === 'addbuy') return openPosDialog(-1, true);
+  if (a === 'wrefresh') return refreshWallets(true);
   if (a === 'editpos') return openPosDialog(+v);
   if (a === 'delpos') {
     const pos = S.positions[+v]; if (!pos) return;

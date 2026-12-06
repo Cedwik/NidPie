@@ -69,6 +69,31 @@ pub struct Position {
     /// historique des achats et ventes (DCA) ; s'il n'est pas vide, quantité et prix moyen en sont déduits
     #[serde(default)]
     pub ops: Vec<Op>,
+    /// adresses publiques suivies (lecture seule) : si la liste n'est pas vide, la quantité suit leur solde
+    #[serde(default)]
+    pub wallets: Vec<Wallet>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Wallet {
+    pub id: String,
+    /// "btc", "eth", "bsc", "sol", "tao"
+    pub chain: String,
+    /// adresse publique, ou clé publique étendue (xpub/ypub/zpub) pour Bitcoin
+    pub address: String,
+    /// "native" ou symbole du jeton (USDC, CAKE…)
+    #[serde(default = "native")]
+    pub asset: String,
+    /// dernier solde lu (rempli par le serveur)
+    #[serde(default)]
+    pub last: Option<f64>,
+    #[serde(default)]
+    pub checked: i64,
+    #[serde(default)]
+    pub error: String,
+}
+fn native() -> String {
+    "native".into()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -172,6 +197,9 @@ pub struct Data {
     /// Mémo et rappel par plateforme
     #[serde(default)]
     pub platforms: HashMap<String, PlatformInfo>,
+    /// Clé Taostats de l'utilisateur (pour lire les soldes TAO)
+    #[serde(default)]
+    pub taostats_key: String,
     /// Notes par symbole
     #[serde(default)]
     pub notes: HashMap<String, String>,
@@ -206,6 +234,7 @@ impl Default for Data {
             positions: vec![],
             portfolio_history: vec![],
             platforms: HashMap::new(),
+            taostats_key: String::new(),
             notes: HashMap::new(),
             telegram: Telegram::default(),
             access_code: String::new(),

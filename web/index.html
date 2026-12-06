@@ -204,6 +204,22 @@
       </div>
       <input type="hidden" id="posOpsJson">
     </div>
+    <div class="field ops-field">
+      <div class="ops-head"><label>Adresses suivies (lecture seule)</label><button type="button" class="btn tiny" id="wAddBtn">＋ Relier une adresse</button></div>
+      <p class="small dim w-intro">Pour un Ledger ou un autre portefeuille : la quantité se met à jour toute seule depuis la blockchain, et chaque mouvement s'ajoute à l'historique.</p>
+      <ul id="wList" class="op-list"></ul>
+      <div id="wForm" class="op-form" hidden>
+        <div class="op-grid">
+          <label>Réseau<select id="wChain"><option value="btc">Bitcoin</option><option value="eth">Ethereum</option><option value="bsc">BNB Smart Chain</option><option value="sol">Solana</option><option value="tao">Bittensor (TAO)</option></select></label>
+          <label>Jeton<select id="wAsset"></select></label>
+        </div>
+        <label class="w-addr">Adresse publique<input id="wAddr" autocomplete="off" spellcheck="false" placeholder="bc1q… / 0x… / zpub…"></label>
+        <div id="wTao" hidden><label class="w-addr">Clé Taostats (gratuite sur taostats.io/pro)<input id="wTaoKey" autocomplete="off" spellcheck="false" placeholder="déjà enregistrée ? laissez vide"></label></div>
+        <p class="small dim" id="wHint"></p>
+        <div class="err small" id="wErr"></div>
+        <div class="row end"><button type="button" class="btn ghost" id="wCancel">Annuler</button><button type="button" class="btn primary" id="wSave">Vérifier et relier</button></div>
+      </div>
+    </div>
     <div class="field"><label for="posNote">Note (facultatif)</label><textarea id="posNote" class="autogrow" rows="1" maxlength="500" placeholder="ex : sur le Ledger"></textarea></div>
     <div class="row end"><button class="btn ghost danger-txt" type="button" id="posDel" hidden>Supprimer</button><span class="spacer"></span><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div>
   </form>

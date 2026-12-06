@@ -5,6 +5,7 @@ mod accounts;
 mod market;
 mod news;
 mod store;
+mod wallets;
 
 use axum::{
     Json, Router,
@@ -111,6 +112,7 @@ async fn main() {
     tokio::spawn(alarm_loop(state.clone()));
     tokio::spawn(snapshot_loop(state.clone()));
     tokio::spawn(backup_loop(state.clone()));
+    tokio::spawn(wallet_loop(state.clone()));
 
     let api = Router::new()
         .route("/auth/check", get(auth_check))
@@ -139,6 +141,12 @@ async fn main() {
         .route("/account/logout-all", post(account_logout_all))
         .route("/account/settings", axum::routing::put(account_settings))
         .route("/account/avatar", get(avatar_get).put(avatar_put).delete(avatar_delete))
+        .route("/wallets/check", post(wallet_check))
+        .route("/wallets/refresh", post(wallet_refresh))
+        .route("/wallets/assets", get(wallet_assets))
+        .route("/wallets/taostats", get(taostats_get).put(taostats_put))
+        .route("/admin/users", get(admin_users))
+        .route("/admin/users/{id}", axum::routing::delete(admin_delete_user))
         .route("/backup", get(backup_download))
         .route("/restore", post(backup_restore))
         .route("/backups", get(backups_list))
@@ -565,6 +573,208 @@ async fn account_settings(State(st): State<AppState>, Extension(me): Extension<M
     Ok(Json(json!({ "open_signup": d.open_signup })))
 }
 
+// -------------------------------------------------------------------- adresses suivies (Ledger, lecture seule)
+async fn wallet_assets() -> Json<Value> {
+    Json(json!(wallets::ASSETS.iter().map(|a| json!({ "chain": a.0, "asset": a.1, "label": a.4 })).collect::<Vec<_>>()))
+}
+
+#[derive(Deserialize)]
+struct WalletQ {
+    chain: String,
+    address: String,
+    #[serde(default)]
+    asset: String,
+}
+/// Teste une adresse avant de l'ajouter : renvoie le solde lu.
+async fn wallet_check(State(st): State<AppState>, Extension(me): Extension<Me>, Json(q): Json<WalletQ>) -> ApiResult {
+    let key = me.store.data.read().await.taostats_key.clone();
+    let asset = if q.asset.is_empty() { "native".to_string() } else { q.asset };
+    wallets::balance(&st.http, &q.chain, &q.address, &asset, &key).await.map(|b| Json(json!({ "balance": b }))).map_err(|e| err(StatusCode::BAD_REQUEST, e))
+}
+
+async fn wallet_refresh(State(st): State<AppState>, Extension(me): Extension<Me>) -> Json<Value> {
+    let changed = wallets_for(&st, &me.store).await;
+    Json(json!({ "ok": true, "changed": changed }))
+}
+
+async fn taostats_get(Extension(me): Extension<Me>) -> Json<Value> {
+    let k = me.store.data.read().await.taostats_key.clone();
+    let hint = if k.chars().count() > 8 { format!("{}…{}", k.chars().take(4).collect::<String>(), k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>()) } else { String::new() };
+    Json(json!({ "configured": !k.is_empty(), "hint": hint }))
+}
+#[derive(Deserialize)]
+struct KeyPut {
+    key: String,
+}
+async fn taostats_put(Extension(me): Extension<Me>, Json(p): Json<KeyPut>) -> ApiResult {
+    let k = p.key.trim().to_string();
+    if k.len() > 200 || !k.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(err(StatusCode::BAD_REQUEST, "clé invalide"));
+    }
+    let mut d = me.store.data.write().await;
+    d.taostats_key = k;
+    me.store.save(&mut d);
+    drop(d);
+    Ok(taostats_get(Extension(me)).await)
+}
+
+/// Toutes les 15 minutes : solde de chaque adresse suivie, mise à jour des quantités, mouvement noté
+/// dans l'historique d'achats et signalé sur Telegram.
+async fn wallet_loop(st: AppState) {
+    tokio::time::sleep(Duration::from_secs(45)).await;
+    let mut tick = tokio::time::interval(Duration::from_secs(15 * 60));
+    loop {
+        tick.tick().await;
+        for id in user_ids(&st).await {
+            let store = st.spaces.get(&id).await;
+            wallets_for(&st, &store).await;
+        }
+    }
+}
+
+/// Relit les adresses suivies d'un compte. Renvoie le nombre de positions modifiées.
+async fn wallets_for(st: &AppState, store: &Store) -> usize {
+    let (todo, key) = {
+        let d = store.data.read().await;
+        let t: Vec<(String, Vec<store::Wallet>)> = d.positions.iter().filter(|p| !p.wallets.is_empty()).map(|p| (p.id.clone(), p.wallets.clone())).collect();
+        (t, d.taostats_key.clone())
+    };
+    if todo.is_empty() {
+        return 0;
+    }
+    let mut changed = 0;
+    let mut alerts: Vec<String> = vec![];
+    for (pid, ws) in todo {
+        // lecture de toutes les adresses de la position
+        let mut read: Vec<(String, Result<f64, String>)> = vec![];
+        for w in &ws {
+            read.push((w.id.clone(), wallets::balance(&st.http, &w.chain, &w.address, &w.asset, &key).await));
+        }
+        let symbol = store.data.read().await.positions.iter().find(|p| p.id == pid).map(|p| p.symbol.clone()).unwrap_or_default();
+        let price = st.market.quotes(&[symbol.clone()]).await.get(&symbol).map(|q| q.price);
+        let mut d = store.data.write().await;
+        let Some(p) = d.positions.iter_mut().find(|p| p.id == pid) else { continue };
+        let prev: Option<f64> = if p.wallets.iter().all(|w| w.last.is_some()) { Some(p.wallets.iter().map(|w| w.last.unwrap_or(0.0)).sum()) } else { None };
+        let all_ok = read.iter().all(|r| r.1.is_ok());
+        for (wid, r) in &read {
+            if let Some(w) = p.wallets.iter_mut().find(|w| &w.id == wid) {
+                w.checked = now();
+                match r {
+                    Ok(b) => {
+                        w.last = Some(*b);
+                        w.error.clear();
+                    }
+                    Err(e) => w.error = e.chars().take(160).collect(),
+                }
+            }
+        }
+        if !all_ok {
+            store.save(&mut d); // erreur de lecture : on garde les quantités telles quelles
+            continue;
+        }
+        let sum: f64 = p.wallets.iter().map(|w| w.last.unwrap_or(0.0)).sum();
+        let sum = (sum * 1e10).round() / 1e10;
+        // écart avec ce que la position contient déjà
+        let base = match prev {
+            Some(v) => v,
+            None => p.qty, // premier relevé : on compare avec la quantité saisie jusque-là
+        };
+        let diff = ((sum - base) * 1e10).round() / 1e10;
+        if diff.abs() > 0.0 {
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            if p.ops.is_empty() && p.qty > 0.0 {
+                p.ops.push(store::Op { id: new_id(), date: String::new(), kind: "start".into(), qty: p.qty, price: p.cost, fee: None, platform: p.platform.clone(), note: String::new() });
+            }
+            if p.ops.is_empty() && p.qty == 0.0 && prev.is_none() {
+                // nouvelle position sans historique : simple relevé du solde
+                p.qty = sum;
+            } else {
+                p.ops.push(store::Op {
+                    id: new_id(),
+                    date: today,
+                    kind: if diff > 0.0 { "buy".into() } else { "sell".into() },
+                    qty: diff.abs(),
+                    price,
+                    fee: None,
+                    platform: p.platform.clone(),
+                    note: if prev.is_some() { "Mouvement détecté sur l'adresse suivie (prix du marché à ce moment, à corriger si besoin)".into() } else { "Ajustement au solde réel lu sur l'adresse (prix du marché, à corriger si besoin)".into() },
+                });
+                p.apply_ops();
+                p.qty = sum; // la blockchain fait foi
+            }
+            if prev.is_some() {
+                let s = html(&symbol.replace("BINANCE:", ""));
+                let arrow = if diff > 0.0 { "📥 reçu" } else { "📤 envoyé" };
+                alerts.push(format!("{arrow} <b>{} {s}</b>{}
+Nouveau solde : {} {s}", fmt_qty(diff.abs()), if p.platform.is_empty() { String::new() } else { format!(" ({})", html(&p.platform)) }, fmt_qty(sum)));
+            }
+            changed += 1;
+        }
+        store.save(&mut d);
+    }
+    for a in alerts {
+        let _ = send_telegram(st, store, &format!("🔔 <b>NidPie</b> · mouvement détecté
+{a}")).await;
+    }
+    changed
+}
+
+fn fmt_qty(q: f64) -> String {
+    let s = format!("{q:.8}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    s.replace('.', ",")
+}
+
+// -------------------------------------------------------------------- gestion des comptes (propriétaire)
+fn owner_only(me: &Me) -> Result<(), (StatusCode, Json<Value>)> {
+    if me.id == crate::accounts::OWNER { Ok(()) } else { Err(err(StatusCode::FORBIDDEN, "réservé au propriétaire du serveur")) }
+}
+
+/// Liste des comptes : identifiant, création, dernière activité, appareils connectés. Jamais d'empreinte de mot de passe.
+async fn admin_users(State(st): State<AppState>, Extension(me): Extension<Me>) -> ApiResult {
+    owner_only(&me)?;
+    let d = st.accounts.data.read().await;
+    let list: Vec<Value> = d
+        .users
+        .iter()
+        .map(|u| {
+            let mine: Vec<&crate::accounts::Session> = d.sessions.iter().filter(|s| s.user == u.id).collect();
+            json!({
+                "id": u.id,
+                "username": u.username,
+                "owner": u.id == crate::accounts::OWNER,
+                "created": u.created,
+                "last_seen": mine.iter().map(|s| s.last).max(),
+                "sessions": mine.len(),
+                "has_avatar": avatar_path(&st, &u.id).exists(),
+            })
+        })
+        .collect();
+    Ok(Json(json!(list)))
+}
+
+/// Supprime un autre compte et toutes ses données (le compte du propriétaire ne peut pas l'être).
+async fn admin_delete_user(State(st): State<AppState>, Extension(me): Extension<Me>, Path(id): Path<String>) -> ApiResult {
+    owner_only(&me)?;
+    if id == crate::accounts::OWNER {
+        return Err(err(StatusCode::BAD_REQUEST, "le compte du propriétaire ne peut pas être supprimé"));
+    }
+    let name = {
+        let mut d = st.accounts.data.write().await;
+        let Some(u) = d.users.iter().find(|u| u.id == id).cloned() else {
+            return Err(err(StatusCode::NOT_FOUND, "compte introuvable"));
+        };
+        d.users.retain(|x| x.id != id);
+        d.sessions.retain(|s| s.user != id);
+        st.accounts.write(&d);
+        u.username
+    };
+    st.spaces.remove(&id).await;
+    let _ = std::fs::remove_file(avatar_path(&st, &id));
+    println!("[compte] « {name} » supprimé par le propriétaire");
+    Ok(Json(json!({ "ok": true })))
+}
+
 // -------------------------------------------------------------------- photo de profil
 /// Fichier de la photo : avatars/<identifiant interne nettoyé>.txt (image en « data URL »).
 fn avatar_path(st: &AppState, id: &str) -> std::path::PathBuf {
@@ -881,6 +1091,7 @@ async fn get_portfolio(Extension(me): Extension<Me>) -> Json<Value> {
 }
 async fn put_portfolio(Extension(me): Extension<Me>, Json(list): Json<Vec<Position>>) -> Json<Value> {
     let mut d = me.store.data.write().await;
+    let old: HashMap<String, store::Wallet> = d.positions.iter().flat_map(|p| p.wallets.iter().map(|w| (w.id.clone(), w.clone()))).collect();
     d.positions = list
         .into_iter()
         .filter(|p| p.qty.is_finite())
@@ -902,9 +1113,36 @@ async fn put_portfolio(Extension(me): Extension<Me>, Json(list): Json<Vec<Positi
                     o
                 })
                 .collect();
+            // adresses suivies : forme vérifiée ; le dernier solde lu reste celui du serveur
+            p.wallets = std::mem::take(&mut p.wallets)
+                .into_iter()
+                .filter(|w| wallets::asset(&w.chain, &w.asset).is_some() && wallets::valid_address(&w.chain, &w.address))
+                .take(20)
+                .map(|mut w| {
+                    w.id = w.id.chars().filter(|c| c.is_ascii_alphanumeric()).take(40).collect();
+                    w.address = w.address.trim().to_string();
+                    match old.get(&w.id) {
+                        Some(o) if o.address == w.address && o.chain == w.chain && o.asset == w.asset => {
+                            w.last = o.last;
+                            w.checked = o.checked;
+                            w.error = o.error.clone();
+                        }
+                        _ => {
+                            w.last = None;
+                            w.checked = 0;
+                            w.error.clear();
+                        }
+                    }
+                    w
+                })
+                .collect();
             // ordre chronologique (le solde de départ, sans date, en premier)
             p.ops.sort_by(|a, b| a.date.cmp(&b.date));
             p.apply_ops();
+            // adresses suivies : la quantité est celle lue sur la blockchain
+            if !p.wallets.is_empty() && p.wallets.iter().all(|w| w.last.is_some()) {
+                p.qty = (p.wallets.iter().map(|w| w.last.unwrap_or(0.0)).sum::<f64>() * 1e10).round() / 1e10;
+            }
             p
         })
         .collect();
@@ -1311,7 +1549,7 @@ mod tests {
     fn achats_dca() {
         use crate::store::Op;
         let op = |kind: &str, qty: f64, price: Option<f64>, fee: Option<f64>| Op { id: String::new(), date: String::new(), kind: kind.into(), qty, price, fee, platform: String::new(), note: String::new() };
-        let mut p = crate::store::Position { id: "x".into(), symbol: "BTC".into(), name: String::new(), qty: 0.0, cost: None, note: String::new(), platform: String::new(), ops: vec![] };
+        let mut p = crate::store::Position { id: "x".into(), symbol: "BTC".into(), name: String::new(), qty: 0.0, cost: None, note: String::new(), platform: String::new(), ops: vec![], wallets: vec![] };
         p.ops = vec![op("buy", 1.0, Some(100.0), None), op("buy", 1.0, Some(200.0), Some(10.0))];
         p.apply_ops();
         assert_eq!(p.qty, 2.0);
