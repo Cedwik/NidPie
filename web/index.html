@@ -249,6 +249,14 @@
       <p class="small dim">Le thème est enregistré sur cet appareil.</p>
       <h3>Langue</h3>
       <select id="langSel"><option value="fr">Français</option><option value="en">English</option></select>
+      <h3>Devise d'affichage</h3>
+      <select id="dispCur">
+        <option value="EUR">€ Euro (EUR)</option><option value="USD">$ Dollar américain (USD)</option><option value="GBP">£ Livre sterling (GBP)</option>
+        <option value="CHF">Franc suisse (CHF)</option><option value="CAD">Dollar canadien (CAD)</option><option value="AUD">Dollar australien (AUD)</option>
+        <option value="JPY">¥ Yen (JPY)</option><option value="SEK">Couronne suédoise (SEK)</option><option value="NOK">Couronne norvégienne (NOK)</option>
+        <option value="DKK">Couronne danoise (DKK)</option><option value="PLN">Złoty (PLN)</option>
+      </select>
+      <p class="small dim">Tous les montants du portefeuille (valeurs, prix unitaires, gains, totaux, historique) sont convertis dans cette devise au cours du jour. Les cours de la liste et du graphique restent dans la devise de chaque marché.</p>
       <h3>Mode discret</h3>
       <label class="chk"><input type="checkbox" id="privDefault"> Masquer mes montants sur cet appareil</label>
       <p class="small dim">Même effet que le bouton en forme d'œil en haut de l'écran : montants et quantités floutés, prix et pourcentages visibles.</p>

@@ -20,6 +20,36 @@ function fmt(p, d) {
   return p.toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 function fmtShort(p) { return fmt(p, Math.abs(p) >= 10000 ? 0 : decimalsFor(p)); }
+// ---------- devise d'affichage : tous les montants du portefeuille sont convertis dans une seule devise (réglage par appareil)
+const DISP_CURS = { EUR: '€', USD: '$', GBP: '£', CHF: 'CHF', CAD: 'CA$', AUD: 'A$', JPY: '¥', SEK: 'kr', NOK: 'kr', DKK: 'kr', PLN: 'zł' };
+let DISP = (() => { try { const v = JSON.parse(localStorage.getItem('vigie_disp_cur')); return DISP_CURS[v] ? v : 'EUR'; } catch { return 'EUR'; } })();
+// taux : 1 EUR = x devise (cotations Yahoo « EURUSD=X », « EURGBP=X »…)
+function fxRate(cur) { return cur === 'EUR' ? 1 : S.quotes['EUR' + cur + '=X']?.price || null; }
+function fxSymbols() {
+  const need = new Set(['USD']);
+  if (DISP !== 'EUR') need.add(DISP);
+  for (const p of S.positions || []) { const c = S.quotes[p.symbol]?.currency; if (c && c !== 'EUR') need.add(c === 'GBp' ? 'GBP' : c); }
+  return [...need].filter((c) => /^[A-Z]{3}$/.test(c)).map((c) => 'EUR' + c + '=X');
+}
+/** Montant en euros → texte dans la devise choisie (repli en euros si le taux n'est pas encore connu). */
+function money(eur, dec = 2) {
+  if (eur == null || !isFinite(eur)) return '—';
+  const r = fxRate(DISP);
+  const [v, c] = r ? [eur * r, DISP] : [eur, 'EUR'];
+  const d = dec === 'auto' ? (Math.abs(v) >= 10000 ? 0 : decimalsFor(v)) : (c === 'JPY' ? 0 : dec);
+  return fmt(v, d) + ' ' + DISP_CURS[c];
+}
+/** Ligne d'explication : quels taux de change sont utilisés. */
+function fxNote() {
+  const curs = new Set((S.positions || []).map((p) => S.quotes[p.symbol]?.currency).filter((c) => c && c !== DISP));
+  if (!curs.size) return t('Montants en {0}.', DISP);
+  const rate = (c) => { const a = fxRate(c === 'GBp' ? 'GBP' : c), b = fxRate(DISP); return a && b ? `${c === 'GBp' ? 'GBP' : c}/${DISP} ${fmt(b / a, 4)}` : null; };
+  const list = [...curs].map(rate).filter(Boolean);
+  return list.length ? t('Montants convertis en {0} au cours du jour ({1}).', DISP, list.join(', ')) : t('Montants convertis en {0} (taux en attente).', DISP);
+}
+function moneySigned(eur, dec = 2) { return (eur >= 0 ? '+' : '') + money(eur, dec); }
+/** Montant dans la devise du symbole → texte dans la devise choisie. */
+function moneyFrom(v, cur, dec = 'auto') { const e = toEur(v, cur); return e == null ? fmtShort(v) + ' ' + curSym(cur) : money(e, dec); }
 function fmtPct(c) { const v = c.toFixed(2); return (c >= 0 ? '+' : '') + (LANG === 'fr' ? v.replace('.', ',') + ' %' : v + '%'); }
 function shortSym(s) { return s.replace(/^BINANCE:/, ''); }
 function curSym(c) { return CUR[c] ?? c ?? ''; }
@@ -837,7 +867,7 @@ $('#watchList').addEventListener('pointerdown', (e) => {
 
 async function refreshQuotes() {
   if (document.hidden) return;
-  const syms = [...new Set([...S.watch.map((w) => w.symbol), S.symbol, ...(S.positions || []).map((p) => p.symbol), ...((S.positions || []).length ? ['EURUSD=X'] : [])])];
+  const syms = [...new Set([...S.watch.map((w) => w.symbol), S.symbol, ...(S.positions || []).map((p) => p.symbol), ...((S.positions || []).length || DISP !== 'EUR' ? fxSymbols() : [])])];
   if (!syms.length) return;
   try {
     const q = await api(`/quotes?symbols=${encodeURIComponent(syms.join(','))}`);
@@ -1101,6 +1131,7 @@ async function openSettings() {
   checkVersion();
   setTab(store.get('set_tab', 'account'));
   $('#privDefault').checked = !!S.privacy;
+  $('#dispCur').value = DISP;
   settingsDlg.showModal();
   refreshTg(); renderAccount(); renderBackups();
 }
@@ -1113,6 +1144,15 @@ function setTab(k) {
   store.set('set_tab', k);
 }
 $('#setNav').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) setTab(b.dataset.st); });
+$('#dispCur').addEventListener('change', async (e) => {
+  DISP = DISP_CURS[e.target.value] ? e.target.value : 'EUR';
+  try { localStorage.setItem('vigie_disp_cur', JSON.stringify(DISP)); } catch {}
+  await refreshQuotes();   // va chercher le taux de la nouvelle devise
+  const loc = { localization: { locale: LOC, priceFormatter: (v) => (S.privacy ? '•••' : money(v, 0)) } };
+  try { phChart?.applyOptions(loc); } catch {} try { hpChart?.applyOptions(loc); } catch {}
+  renderPortfolio(); renderPortHistory?.(); S.platsFull = true; renderHome(); if (S.homePage === 'port') drawPortDetailChart?.();
+  toast(t('Montants affichés en {0}', DISP));
+});
 $('#privDefault').addEventListener('change', (e) => { if (!!S.privacy !== e.target.checked) $('#privBtn').click(); });
 async function refreshTg() {
   try {
@@ -1449,10 +1489,11 @@ function savePortfolio() {
   loadPortHistory().then(() => { if (!$('#home').hidden) { renderHome(); drawPortDetailChart(); } });
 }
 function toEur(v, cur) {
+  if (v == null) return null;
   if (cur === 'EUR') return v;
-  const fx = S.quotes['EURUSD=X']?.price;
-  if (cur === 'USD' && fx) return v / fx;
-  return null;
+  if (cur === 'GBp') { const r = fxRate('GBP'); return r ? v / 100 / r : null; }   // actions de Londres cotées en pence
+  const r = fxRate(cur);
+  return r ? v / r : null;
 }
 function renderPortfolio() {
   const ul = $('#portList'); if (!ul) return;
@@ -1479,10 +1520,10 @@ function renderPortfolio() {
   const totalPnl = nCost && totalCost ? costValue - totalCost : null;
   const segs = rows.filter((r) => r.vEur > 0).map((r) => `<span style="flex:${r.vEur};background:hsl(${hue(baseOf(r.p.symbol))} 55% 52%)" title="${esc(shortSym(r.p.symbol))} ${(r.vEur / total * 100).toFixed(1)} %"></span>`).join('');
   $('#portSummary').innerHTML = `<div class="ps-label">Valeur totale</div>
-    <div class="ps-total">${PV(fmt(total, 2) + ' €')}${unknown ? ' <span class="dim small">(+ positions sans cours)</span>' : ''}</div>
-    ${totalPnl != null ? `<div class="${totalPnl >= 0 ? 'up' : 'down'} ps-pnl pv">${totalPnl >= 0 ? '+' : ''}${fmt(totalPnl, 2)} € (${fmtPct(totalPnl / totalCost * 100)})${nCost < S.positions.length ? ' <span class="dim small">sur les positions avec prix d\'achat</span>' : ''}</div>` : ''}
+    <div class="ps-total">${PV(money(total, 2))}${unknown ? ' <span class="dim small">(+ positions sans cours)</span>' : ''}</div>
+    ${totalPnl != null ? `<div class="${totalPnl >= 0 ? 'up' : 'down'} ps-pnl pv">${totalPnl >= 0 ? '+' : ''}${money(totalPnl, 2)} (${fmtPct(totalPnl / totalCost * 100)})${nCost < S.positions.length ? ' <span class="dim small">sur les positions avec prix d\'achat</span>' : ''}</div>` : ''}
     <div class="ps-bar">${segs}</div>
-    <div class="dim small">Dollars convertis en euros au cours ${S.quotes['EURUSD=X'] ? 'EUR/USD ' + fmt(S.quotes['EURUSD=X'].price, 4) : '(en attente)'}.</div>`;
+    <div class="dim small">${esc(fxNote())}</div>`;
   // tri (même réglage que le tableau de l'accueil) et filtre par plateforme
   const srt = store.get('port_sort', null);
   const KEYS = { sym: (r) => shortSym(r.p.symbol), plat: (r) => r.p.platform || null, value: (r) => r.vEur, day: (r) => r.day, dayPct: (r) => r.q?.change_pct ?? null, gain: (r) => r.pnlEur, gainPct: (r) => r.pnlPct, qty: (r) => r.p.qty, share: (r) => r.vEur };
@@ -1506,9 +1547,9 @@ function renderPortfolio() {
   ul.innerHTML = shown.map(({ idx, p, q, cur, value, vEur, pnl, pnlPct }) => `
     <li class="p-item" data-i="${idx}">
       ${logoHtml(p.symbol)}
-      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}${p.platform ? ` <span class="plat-tag">${esc(p.platform)}</span>` : ''}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${PV(fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0))} × ${q ? fmtShort(q.price) + ' ' + curSym(cur) : '…'}${p.note ? ' · ' + linkify(p.note) : ''}</div></div>
-      <div class="right"><div class="w-price pv">${value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
-      <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? fmt(vEur / total * 100, 1) + ' % du total' : '') : `${PV((pnl >= 0 ? '+' : '') + fmt(pnl, 2))} (${fmtPct(pnlPct)})`}</div></div>
+      <div class="w-txt"><div class="w-sym">${esc(shortSym(p.symbol))}${p.platform ? ` <span class="plat-tag">${esc(p.platform)}</span>` : ''}</div><div class="w-name"${p.note ? ` title="${esc(p.note)}"` : ''}>${PV(fmt(p.qty, p.qty % 1 ? Math.min(8, Math.max(2, (String(p.qty).split('.')[1] || '').length)) : 0))} × ${q ? moneyFrom(q.price, cur) : '…'}${p.note ? ' · ' + linkify(p.note) : ''}</div></div>
+      <div class="right"><div class="w-price pv">${vEur != null ? money(vEur) : value != null ? fmt(value, 2) + ' ' + curSym(cur) : '…'}</div>
+      <div class="small ${pnl == null ? 'dim' : pnl >= 0 ? 'up' : 'down'}">${pnl == null ? (vEur != null && total ? fmt(vEur / total * 100, 1) + ' % du total' : '') : `${PV(toEur(pnl, cur) != null ? moneySigned(toEur(pnl, cur)) : (pnl >= 0 ? '+' : '') + fmt(pnl, 2))} (${fmtPct(pnlPct)})`}</div></div>
     </li>`).join('');
 }
 const posDlg = $('#posDlg'); let posEdit = -1;
@@ -1768,7 +1809,7 @@ async function renderPortHistory() {
       layout: { background: { type: 'solid', color: T.panel }, textColor: T.dim, fontSize: 10, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: T.sep } },
       rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
-      handleScroll: false, handleScale: false, localization: { locale: LOC, priceFormatter: (p) => (S.privacy ? '•••' : fmt(p, 0) + ' €') },
+      handleScroll: false, handleScale: false, localization: { locale: LOC, priceFormatter: (p) => (S.privacy ? '•••' : money(p, 0)) },
     });
     phSeries = phChart.addSeries(LWC.AreaSeries, { lineColor: T.accent, topColor: alpha(T.accent, 0.3), bottomColor: alpha(T.accent, 0.02), lineWidth: 2, priceLineVisible: false });
   }
@@ -1783,7 +1824,7 @@ async function renderPortHistory() {
   let note = '';
   if (data.length >= 2) {
     const a = data[0].value, b = data[data.length - 1].value;
-    note = (S.privacy ? t('Sur la période') + ' :' : t('Sur la période : {0} €', `${b - a >= 0 ? '+' : ''}${fmt(b - a, 2)}`)) + ` (${fmtPct((b / a - 1) * 100)})`;
+    note = (S.privacy ? t('Sur la période') + ' :' : t('Sur la période : {0}', moneySigned(b - a))) + ` (${fmtPct((b / a - 1) * 100)})`;
   }
   if (S.phMode === 'real' && phReal.length < 2) note = t("L'historique réel se remplit d'un point par jour. En attendant, la simulation montre ce qu'aurait valu votre portefeuille actuel.");
   else if (S.phMode === 'sim') note += (note ? ' · ' : '') + t('Simulation avec vos quantités actuelles.');
@@ -2057,7 +2098,7 @@ window.addEventListener('popstate', applyRoute);
 // mode discret : montants et quantités floutés (pour montrer l'écran sans dévoiler son patrimoine) ; gardé sur cet appareil
 $('#privBtn').addEventListener('click', () => {
   setPrivacy(!S.privacy);
-  const loc = { localization: { locale: LOC, priceFormatter: (v) => (S.privacy ? '•••' : fmt(v, 0) + ' €') } };
+  const loc = { localization: { locale: LOC, priceFormatter: (v) => (S.privacy ? '•••' : money(v, 0)) } };
   try { phChart?.applyOptions(loc); } catch {} try { hpChart?.applyOptions(loc); } catch {}
   renderPortfolio(); renderPortHistory?.(); S.platsFull = true; renderHome(); if (S.homePage === 'port') drawPortDetailChart?.();
   toast(t(S.privacy ? 'Mode discret : montants masqués' : 'Montants affichés'));
@@ -2127,10 +2168,10 @@ function renderHome() {
     <div class="h-grid" data-zone="today">${byOrder([
         ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>`],
         ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>`],
-        ['port', `<div class="h-box" data-page="port" data-hkey="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${PV(fmt(total, 2) + ' €')}</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${PV((portDay().eur >= 0 ? '+' : '') + fmt(portDay().eur, 2) + ' €')} ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>`],
+        ['port', `<div class="h-box" data-page="port" data-hkey="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${PV(money(total, 2))}</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${PV((portDay().eur >= 0 ? '+' : '') + money(portDay().eur, 2))} ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>`],
         ['alarms', `<div class="h-box" data-page="alarms" data-hkey="alarms"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-page="alarms">${esc(t('Détails'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>`],
         ['agenda', `<div class="h-box" data-page="agenda" data-hkey="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>`],
-        ['plats', `<div class="h-box" data-page="plats" data-hkey="plats"><h3>${esc(t('Mes plateformes'))}<button data-page="plats">${esc(t('Détails'))} ›</button></h3>${platSummary().slice(0, 5).map((p) => `<button class="h-row" data-page="plats"><div class="w-sym"><span class="plat-tag">${esc(p.name)}</span>${p.due ? ` <span class="due-badge">${esc(t('à vérifier'))}</span>` : ''}</div><div class="small pv">${p.value ? fmt(p.value, 0) + ' €' : ''}</div></button>`).join('') || none('Indiquez la plateforme de vos positions, ou ouvrez cette page pour noter votre marche à suivre.')}</div>`]
+        ['plats', `<div class="h-box" data-page="plats" data-hkey="plats"><h3>${esc(t('Mes plateformes'))}<button data-page="plats">${esc(t('Détails'))} ›</button></h3>${platSummary().slice(0, 5).map((p) => `<button class="h-row" data-page="plats"><div class="w-sym"><span class="plat-tag">${esc(p.name)}</span>${p.due ? ` <span class="due-badge">${esc(t('à vérifier'))}</span>` : ''}</div><div class="small pv">${p.value ? money(p.value, 0) : ''}</div></button>`).join('') || none('Indiquez la plateforme de vos positions, ou ouvrez cette page pour noter votre marche à suivre.')}</div>`]
       ], 'today', (x) => x[0]).map((x) => x[1]).join('')}
     </div>
     <div class="h-sec">${esc(t('Actualité'))}</div>
@@ -2283,9 +2324,9 @@ function renderDetail() {
     const withCost = rows.filter((r) => r.gain != null);
     const gain = withCost.reduce((x, r) => x + r.gain, 0), cost = withCost.reduce((x, r) => x + (r.v - r.gain), 0);
     const top = `<div class="hd-stats">
-        <div><span>${esc(t('Valeur totale'))}</span><b>${PV(fmt(total, 2) + ' €')}</b></div>
-        <div><span>${esc(t("Aujourd'hui"))}</span><b class="${day.eur >= 0 ? 'up' : 'down'}">${PV((day.eur >= 0 ? '+' : '') + fmt(day.eur, 2) + ' €')} ${total ? '(' + fmtPct(day.eur / (total - day.eur) * 100) + ')' : ''}</b></div>
-        ${withCost.length ? `<div><span>${esc(t('Gain depuis l\'achat'))}</span><b class="${gain >= 0 ? 'up' : 'down'}">${PV((gain >= 0 ? '+' : '') + fmt(gain, 2) + ' €')} (${fmtPct(gain / cost * 100)})</b></div>` : ''}
+        <div><span>${esc(t('Valeur totale'))}</span><b>${PV(money(total, 2))}</b></div>
+        <div><span>${esc(t("Aujourd'hui"))}</span><b class="${day.eur >= 0 ? 'up' : 'down'}">${PV(moneySigned(day.eur))} ${total ? '(' + fmtPct(day.eur / (total - day.eur) * 100) + ')' : ''}</b></div>
+        ${withCost.length ? `<div><span>${esc(t('Gain depuis l\'achat'))}</span><b class="${gain >= 0 ? 'up' : 'down'}">${PV(moneySigned(gain))} (${fmtPct(gain / cost * 100)})</b></div>` : ''}
         <div><span>${esc(t('Positions'))}</span><b>${rows.length}</b></div>
       </div>`;
     // répartition par plateforme (cliquer filtre le tableau)
@@ -2294,7 +2335,7 @@ function renderDetail() {
     const platKeys = Object.keys(byPlat).sort((a, b) => byPlat[b] - byPlat[a]);
     if (S.platFilter != null && !(S.platFilter in byPlat)) S.platFilter = null;
     const platBar = platKeys.length > 1 || platKeys[0] ? `<div class="plat-bar"><span class="small dim">${esc(t('Par plateforme'))}</span>
-        ${platKeys.map((k) => `<button class="plat-pill ${S.platFilter === k ? 'active' : ''}" data-hact="platf" data-v="${esc(k)}"><b>${esc(k || t('Non précisée'))}</b> ${PV(fmt(byPlat[k], 0) + ' €')} <small>${total ? fmt(byPlat[k] / total * 100, 0) + ' %' : ''}</small></button>`).join('')}
+        ${platKeys.map((k) => `<button class="plat-pill ${S.platFilter === k ? 'active' : ''}" data-hact="platf" data-v="${esc(k)}"><b>${esc(k || t('Non précisée'))}</b> ${PV(money(byPlat[k], 0))} <small>${total ? fmt(byPlat[k] / total * 100, 0) + ' %' : ''}</small></button>`).join('')}
         ${S.platFilter != null ? `<button class="btn tiny" data-hact="platf" data-v="__all">✕ ${esc(t('Tout afficher'))}</button>` : ''}</div>` : '';
     const shown = S.platFilter != null ? rows.filter((r) => (r.pos.platform || '') === S.platFilter) : rows;
     const shownTotal = shown.reduce((x, r) => x + (r.v || 0), 0);
@@ -2327,7 +2368,7 @@ function renderDetail() {
     if (document.getElementById('hpChart')) {   // mise à jour sans recréer le graphique
       $('#hpTop').innerHTML = top; $('#hpBottom').innerHTML = table; $('#hpSeg').innerHTML = seg; return;
     }
-    wrap(detailHead(t('Portefeuille'), esc(t('Valeurs converties en euros')), `<div class="hd-acts"><button class="btn" data-hact="addpos">＋ ${esc(t('Position'))}</button><button class="btn primary" data-hact="addbuy">＋ ${esc(t('Achat (DCA)'))}</button></div>`) + `<div id="hpTop">${top}</div>
+    wrap(detailHead(t('Portefeuille'), esc(fxNote()), `<div class="hd-acts"><button class="btn" data-hact="addpos">＋ ${esc(t('Position'))}</button><button class="btn primary" data-hact="addbuy">＋ ${esc(t('Achat (DCA)'))}</button></div>`) + `<div id="hpTop">${top}</div>
       <div class="h-box hd-chartbox"><div class="ph-bar" id="hpSeg">${seg}</div><div id="hpChart"></div><p id="hpNote" class="small dim ph-note"></p></div>
       <div id="hpBottom">${table}</div>`);
     drawPortDetailChart();
@@ -2360,7 +2401,7 @@ function renderDetail() {
       const i = g.info || {};
       const last = i.last_check ? new Date(i.last_check + 'T12:00:00').toLocaleDateString(LOC, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
       return `<div class="plat-card ${g.due ? 'due' : ''}" data-plat="${esc(g.name)}">
-        <div class="pc-head"><b>${esc(g.name)}</b><span class="pc-val pv" data-pval="${esc(g.name)}">${g.value ? fmt(g.value, 2) + ' €' : ''}</span>${g.due ? `<span class="due-badge">${esc(t('à vérifier'))}</span>` : ''}</div>
+        <div class="pc-head"><b>${esc(g.name)}</b><span class="pc-val pv" data-pval="${esc(g.name)}">${g.value ? money(g.value, 2) : ''}</span>${g.due ? `<span class="due-badge">${esc(t('à vérifier'))}</span>` : ''}</div>
         ${g.pos.length ? `<div class="pc-pos">${g.pos.map((p) => `<button class="pc-sym" data-sym="${esc(p.symbol)}">${logoHtml(p.symbol, 'sm')} ${esc(shortSym(p.symbol))}</button>`).join('')}</div>` : ''}
         <label class="small dim">${esc(t('Ma marche à suivre'))}</label>
         <textarea class="autogrow pc-memo" data-pmemo="${esc(g.name)}" rows="2" maxlength="5000" placeholder="${esc(t('ex : stacking ETH depuis mars, déblocage 7 jours, retrait vers le Ledger par le réseau Ethereum…'))}">${esc(i.memo || '')}</textarea>
@@ -2372,7 +2413,7 @@ function renderDetail() {
         </div></div>`;
     };
     if (document.getElementById('platPage') && !S.platsFull) {   // rafraîchissement des cours : on ne touche pas aux mémos en cours de saisie
-      list.forEach((g) => { const el = document.querySelector(`[data-pval="${CSS.escape(g.name)}"]`); if (el) el.textContent = g.value ? fmt(g.value, 2) + ' €' : ''; });
+      list.forEach((g) => { const el = document.querySelector(`[data-pval="${CSS.escape(g.name)}"]`); if (el) el.textContent = g.value ? money(g.value, 2) : ''; });
       return;
     }
     S.platsFull = false;
@@ -2418,7 +2459,7 @@ async function drawPortDetailChart() {
       layout: { background: { type: 'solid', color: T.panel }, textColor: T.dim, fontSize: 11, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: T.sep } },
       rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
-      localization: { locale: LOC, priceFormatter: (v) => (S.privacy ? '•••' : fmt(v, 0) + ' €') },
+      localization: { locale: LOC, priceFormatter: (v) => (S.privacy ? '•••' : money(v, 0)) },
     });
     hpSeries = hpChart.addSeries(LWC.AreaSeries, { lineColor: T.accent, topColor: alpha(T.accent, 0.3), bottomColor: alpha(T.accent, 0.02), lineWidth: 2, priceLineVisible: false });
   }
@@ -2429,7 +2470,7 @@ async function drawPortDetailChart() {
   if (S.phPer) { const from = Date.now() / 1000 - S.phPer * 86400; data = data.filter((x) => x.time >= from); }
   hpSeries.setData(data); hpChart.timeScale().fitContent();
   let note = '';
-  if (data.length >= 2) { const a = data[0].value, b = data[data.length - 1].value; note = (S.privacy ? t('Sur la période') + ' :' : t('Sur la période : {0} €', `${b - a >= 0 ? '+' : ''}${fmt(b - a, 2)}`)) + ` (${fmtPct((b / a - 1) * 100)})`; }
+  if (data.length >= 2) { const a = data[0].value, b = data[data.length - 1].value; note = (S.privacy ? t('Sur la période') + ' :' : t('Sur la période : {0}', moneySigned(b - a))) + ` (${fmtPct((b / a - 1) * 100)})`; }
   if (S.phMode === 'real' && phReal.length < 2) note = t("L'historique réel se remplit d'un point par jour. En attendant, la simulation montre ce qu'aurait valu votre portefeuille actuel.");
   const el = document.getElementById('hpNote'); if (el) el.textContent = note;
 }
@@ -2439,16 +2480,16 @@ const sum = (rows, f) => rows.reduce((x, r) => x + (f(r) || 0), 0);
 const updn = (x) => (x >= 0 ? 'up' : 'down');
 const PORT_COLS = {
   qty:   { label: 'Quantité', pv: true, w: '.8fr', sort: (r) => r.pos.qty, cell: (r) => [fmt(r.pos.qty, r.pos.qty % 1 ? 4 : 0), ''] },
-  price: { label: 'Prix unitaire', w: '1fr', sort: (r) => (r.q ? toEur(r.q.price, r.cur) : null), cell: (r) => [r.q ? fmtShort(r.q.price) + ' ' + esc(curSym(r.cur)) : '…', ''] },
-  cost:  { label: "Prix d'achat", w: '1fr', sort: (r) => (r.pos.cost ? toEur(r.pos.cost, r.cur) : null), cell: (r) => [r.pos.cost ? fmtShort(r.pos.cost) + ' ' + esc(curSym(r.cur)) : '<small class="dim">—</small>', ''] },
-  invest:{ label: 'Investi', pv: true, w: '1fr', sort: (r) => r.cost, cell: (r) => [r.cost != null ? fmt(r.cost, 2) + ' €' : '<small class="dim">—</small>', ''], total: (rows) => fmt(sum(rows, (r) => r.cost), 2) + ' €' },
-  value: { label: 'Valeur', pv: true, w: '1fr', sort: (r) => r.v, cell: (r) => [r.v != null ? fmt(r.v, 2) + ' €' : '…', ''], total: (rows, total) => fmt(total, 2) + ' €' },
-  day:   { label: "Aujourd'hui", pv: true, w: '1fr', sort: (r) => r.day, cell: (r) => [r.day != null ? sign(r.day) + fmt(r.day, 2) + ' €' : '', updn(r.day || 0)],
-           total: (rows) => { const d = sum(rows, (r) => r.day); return sign(d) + fmt(d, 2) + ' €'; }, totalCls: (rows) => updn(sum(rows, (r) => r.day)) },
+  price: { label: 'Prix unitaire', w: '1fr', sort: (r) => (r.q ? toEur(r.q.price, r.cur) : null), cell: (r) => [r.q ? moneyFrom(r.q.price, r.cur) : '…', ''] },
+  cost:  { label: "Prix d'achat", w: '1fr', sort: (r) => (r.pos.cost ? toEur(r.pos.cost, r.cur) : null), cell: (r) => [r.pos.cost ? moneyFrom(r.pos.cost, r.cur) : '<small class="dim">—</small>', ''] },
+  invest:{ label: 'Investi', pv: true, w: '1fr', sort: (r) => r.cost, cell: (r) => [r.cost != null ? money(r.cost, 2) : '<small class="dim">—</small>', ''], total: (rows) => money(sum(rows, (r) => r.cost), 2) },
+  value: { label: 'Valeur', pv: true, w: '1fr', sort: (r) => r.v, cell: (r) => [r.v != null ? money(r.v, 2) : '…', ''], total: (rows, total) => money(total, 2) },
+  day:   { label: "Aujourd'hui", pv: true, w: '1fr', sort: (r) => r.day, cell: (r) => [r.day != null ? moneySigned(r.day) : '', updn(r.day || 0)],
+           total: (rows) => { const d = sum(rows, (r) => r.day); return moneySigned(d); }, totalCls: (rows) => updn(sum(rows, (r) => r.day)) },
   dayPct:{ label: 'Var. %', w: '.7fr', sort: (r) => r.q?.change_pct ?? null, cell: (r) => [r.q ? fmtPct(r.q.change_pct) : '', updn(r.q?.change_pct || 0)],
            total: (rows, total) => { const d = sum(rows, (r) => r.day); return total - d ? fmtPct(d / (total - d) * 100) : ''; }, totalCls: (rows) => updn(sum(rows, (r) => r.day)) },
-  gain:  { label: 'Gain', pv: true, w: '1.3fr', sort: (r) => r.gain, cell: (r) => [r.gain != null ? sign(r.gain) + fmt(r.gain, 2) + ' € <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t("prix d'achat ?")) + '</small>', updn(r.gain || 0)],
-           total: (rows) => { const w = rows.filter((r) => r.gain != null); if (!w.length) return ''; const g = sum(w, (r) => r.gain), c = sum(w, (r) => r.cost); return sign(g) + fmt(g, 2) + ' € <small>' + (c ? fmtPct(g / c * 100) : '') + '</small>'; },
+  gain:  { label: 'Gain', pv: true, w: '1.3fr', sort: (r) => r.gain, cell: (r) => [r.gain != null ? moneySigned(r.gain) + ' <small>' + fmtPct(r.gainPct) + '</small>' : '<small class="dim">' + esc(t("prix d'achat ?")) + '</small>', updn(r.gain || 0)],
+           total: (rows) => { const w = rows.filter((r) => r.gain != null); if (!w.length) return ''; const g = sum(w, (r) => r.gain), c = sum(w, (r) => r.cost); return moneySigned(g) + ' <small>' + (c ? fmtPct(g / c * 100) : '') + '</small>'; },
            totalCls: (rows) => updn(sum(rows, (r) => r.gain)) },
   plat:  { label: 'Plateforme', w: '1fr', sort: (r) => (r.pos.platform || null), cell: (r) => [r.pos.platform ? `<span class="plat-tag">${esc(r.pos.platform)}</span>` : '<small class="dim">—</small>', 'plat-cell'] },
   gainPct:{ label: 'Gain %', w: '.8fr', sort: (r) => r.gainPct, cell: (r) => [r.gainPct != null ? fmtPct(r.gainPct) : '<small class="dim">—</small>', updn(r.gainPct || 0)] },
