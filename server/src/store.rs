@@ -146,6 +146,84 @@ impl Position {
     }
 }
 
+/// Portefeuille virtuel : argent fictif pour s'entraîner, ou idées « si j'avais acheté » (sans limite d'argent).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct VirtualPf {
+    pub id: String,
+    pub name: String,
+    /// argent fictif de départ, en euros ; None = sans limite (portefeuille d'idées)
+    #[serde(default)]
+    pub cash: Option<f64>,
+    #[serde(default)]
+    pub created: String,
+    #[serde(default)]
+    pub trades: Vec<VTrade>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct VTrade {
+    pub id: String,
+    /// AAAA-MM-JJ
+    pub date: String,
+    /// "buy" ou "sell"
+    pub kind: String,
+    pub symbol: String,
+    #[serde(default)]
+    pub name: String,
+    pub qty: f64,
+    /// prix unitaire dans la devise du symbole
+    pub price: f64,
+    #[serde(default)]
+    pub cur: String,
+    /// montant en euros au moment de l'opération (hors frais)
+    #[serde(default)]
+    pub eur: f64,
+    /// frais en euros
+    #[serde(default)]
+    pub fee: f64,
+    #[serde(default)]
+    pub note: String,
+}
+
+impl VirtualPf {
+    /// Nettoie ce qui vient du navigateur : tailles bornées, nombres valides, champs filtrés.
+    pub fn sanitize(mut self) -> Option<VirtualPf> {
+        let clean = |s: &str, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>().trim().to_string();
+        let id_ok = |s: &str| !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !id_ok(&self.id) {
+            return None;
+        }
+        self.name = clean(&self.name, 40);
+        if self.name.is_empty() {
+            self.name = "Portefeuille virtuel".into();
+        }
+        self.cash = self.cash.filter(|c| c.is_finite() && *c >= 0.0 && *c <= 1e12);
+        self.created = self.created.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
+        let num = |x: f64, max: f64| if x.is_finite() && x >= 0.0 && x <= max { x } else { 0.0 };
+        self.trades = self
+            .trades
+            .into_iter()
+            .filter_map(|mut t| {
+                if !id_ok(&t.id) || !(t.kind == "buy" || t.kind == "sell") {
+                    return None;
+                }
+                t.date = t.date.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
+                t.symbol = t.symbol.chars().filter(|c| c.is_ascii_alphanumeric() || ":._-=^/".contains(*c)).take(40).collect();
+                t.name = clean(&t.name, 80);
+                t.cur = t.cur.chars().filter(|c| c.is_ascii_alphabetic()).take(5).collect::<String>().to_uppercase();
+                t.note = clean(&t.note, 300);
+                t.qty = num(t.qty, 1e15);
+                t.price = num(t.price, 1e12);
+                t.eur = num(t.eur, 1e13);
+                t.fee = num(t.fee, 1e9);
+                (!t.symbol.is_empty() && t.qty > 0.0).then_some(t)
+            })
+            .take(2000)
+            .collect();
+        Some(self)
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlatformInfo {
     /// mémo personnel : marche à suivre, où sont les fonds, staking… (jamais de phrase de récupération)
@@ -197,6 +275,9 @@ pub struct Data {
     /// Mémo et rappel par plateforme
     #[serde(default)]
     pub platforms: HashMap<String, PlatformInfo>,
+    /// Portefeuilles virtuels (argent fictif, idées)
+    #[serde(default)]
+    pub virtuals: Vec<VirtualPf>,
     /// Clé Taostats de l'utilisateur (pour lire les soldes TAO)
     #[serde(default)]
     pub taostats_key: String,
@@ -234,6 +315,7 @@ impl Default for Data {
             positions: vec![],
             portfolio_history: vec![],
             platforms: HashMap::new(),
+            virtuals: Vec::new(),
             taostats_key: String::new(),
             notes: HashMap::new(),
             telegram: Telegram::default(),
@@ -359,5 +441,22 @@ impl Spaces {
             let _ = std::fs::remove_file(&s.path);
         }
         let _ = std::fs::remove_dir_all(self.backups_dir(user));
+    }
+}
+
+#[cfg(test)]
+mod virtuels {
+    use super::*;
+    #[test]
+    fn nettoyage() {
+        let t = |id: &str, kind: &str, qty: f64| VTrade { id: id.into(), date: "2026-12-01<b>".into(), kind: kind.into(), symbol: "BINANCE:BTCEUR<script>".into(), qty, price: 50000.0, ..Default::default() };
+        let v = VirtualPf { id: "v1".into(), name: "  ".into(), cash: Some(f64::NAN), trades: vec![t("a", "buy", 0.1), t("b", "hack", 1.0), t("c", "sell", -1.0), t("../x", "buy", 1.0)], ..Default::default() };
+        let v = v.sanitize().unwrap();
+        assert_eq!(v.name, "Portefeuille virtuel");
+        assert_eq!(v.cash, None);
+        assert_eq!(v.trades.len(), 1);
+        assert_eq!(v.trades[0].symbol, "BINANCE:BTCEURscript");
+        assert_eq!(v.trades[0].date, "2026-12-01");
+        assert!(VirtualPf { id: "../../etc".into(), ..Default::default() }.sanitize().is_none());
     }
 }

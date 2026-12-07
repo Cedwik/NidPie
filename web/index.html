@@ -243,6 +243,35 @@
 </dialog>
 
 <!-- Indicateurs -->
+<dialog id="vnDlg" class="dlg small">
+  <form id="vnForm">
+    <div class="dlg-title">Nouveau portefeuille virtuel</div>
+    <label>Nom<input id="vnName" maxlength="40" placeholder="ex : Entraînement, Idées crypto…"></label>
+    <div class="vn-types">
+      <label class="vn-type"><input type="radio" name="vnType" value="cash" checked><span><b>Argent fictif</b><small>Une somme de départ ; on ne peut pas dépenser plus.</small></span></label>
+      <label class="vn-type"><input type="radio" name="vnType" value="idea"><span><b>Idées, sans limite</b><small>Pour noter « si j'avais acheté… » sans compter l'argent.</small></span></label>
+    </div>
+    <label id="vnCashRow">Somme de départ (€)<input id="vnCash" inputmode="decimal" value="10000"></label>
+    <div class="row end"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Créer</button></div>
+  </form>
+</dialog>
+<dialog id="vtDlg" class="dlg small">
+  <form id="vtForm" autocomplete="off">
+    <div class="dlg-title" id="vtTitle">Acheter</div>
+    <label>Symbole<input id="vtSym" placeholder="Cherchez : BTC, Nvidia, ETH…" spellcheck="false"></label>
+    <div id="vtSymList" class="vt-list"></div>
+    <div class="vt-grid">
+      <label id="vtDateRow">Date<input id="vtDate" type="date"></label>
+      <label>Cours unitaire<input id="vtPrice" inputmode="decimal"></label>
+      <label>Montant<span class="vt-amt"><input id="vtAmt" inputmode="decimal" placeholder="0"><select id="vtMode"><option value="eur">€</option><option value="qty">quantité</option></select></span></label>
+      <label>Frais (€, facultatif)<input id="vtFee" inputmode="decimal" placeholder="0"></label>
+    </div>
+    <label>Note (facultatif)<input id="vtNote" maxlength="300" placeholder="ex : achat sur la baisse"></label>
+    <p class="small vt-prev" id="vtPrev"></p>
+    <div class="err small" id="vtErr"></div>
+    <div class="row end"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Valider</button></div>
+  </form>
+</dialog>
 <dialog id="exDlg" class="dlg small">
   <form id="exForm">
     <div class="dlg-title">Explorer une adresse</div>

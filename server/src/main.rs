@@ -119,6 +119,7 @@ async fn main() {
         .route("/portfolio", get(get_portfolio).put(put_portfolio))
         .route("/portfolio/history", get(portfolio_history))
         .route("/platforms", get(get_platforms).put(put_platforms))
+        .route("/virtuals", get(get_virtuals).put(put_virtuals))
         .route("/calendar", get(calendar))
         .route("/news", get(get_news))
         .route("/sentiment", get(get_sentiment))
@@ -1197,6 +1198,16 @@ async fn put_platforms(Extension(me): Extension<Me>, Json(map): Json<HashMap<Str
         .collect();
     me.store.save(&mut d);
     Json(json!(d.platforms))
+}
+async fn get_virtuals(Extension(me): Extension<Me>) -> Json<Value> {
+    Json(json!(me.store.data.read().await.virtuals))
+}
+async fn put_virtuals(Extension(me): Extension<Me>, Json(list): Json<Vec<store::VirtualPf>>) -> Json<Value> {
+    let mut d = me.store.data.write().await;
+    let mut seen = std::collections::HashSet::new();
+    d.virtuals = list.into_iter().filter_map(|v| v.sanitize()).filter(|v| seen.insert(v.id.clone())).take(20).collect();
+    me.store.save(&mut d);
+    Json(json!(d.virtuals))
 }
 async fn portfolio_history(Extension(me): Extension<Me>) -> Json<Value> {
     Json(json!(me.store.data.read().await.portfolio_history))

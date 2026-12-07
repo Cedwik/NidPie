@@ -99,6 +99,14 @@ window.NIDPIE_GUIDE = {
         <li>Relevé toutes les 15 minutes. Chaque entrée ou sortie s'ajoute à l'historique d'achats (au prix du marché du moment, modifiable) et vous prévient sur Telegram.</li>
         <li>🔗 marque les positions suivies ; <b>↻ Adresses</b> relance la lecture tout de suite.</li>
       </ul>` },
+    { id: 'virt', icon: '🧪', title: 'Portefeuilles virtuels', body: `
+      <p>Pour s'entraîner ou tester une idée, sans toucher à votre vrai portefeuille. Accueil → bulle <b>Portefeuilles virtuels</b>.</p>
+      <ul>
+        <li><b>Argent fictif</b> : partez d'une somme (10 000 € par défaut). <b>Acheter</b> et <b>Vendre</b> se font au cours réel du moment ; on ne peut pas dépenser plus que ce qui reste.</li>
+        <li><b>Si j'avais acheté…</b> : choisissez une date passée, NidPie retrouve le cours de clôture de ce jour-là et suit l'évolution depuis.</li>
+        <li><b>Idées, sans limite</b> : un portefeuille sans somme de départ, pour noter des idées sans compter l'argent ; le gain est rapporté à ce que vous auriez « investi ».</li>
+        <li>Plusieurs portefeuilles possibles (onglets), à renommer, remettre à zéro ou supprimer ; chaque opération de l'historique se supprime avec ✕, et « Annuler » rattrape une erreur.</li>
+      </ul>` },
     { id: 'plats', icon: '🗂', title: 'Mes plateformes', body: `
       <ul>
         <li>Une fiche par plateforme (Ledger, Coinbase…) : valeur détenue et cryptos concernées.</li>
@@ -254,6 +262,14 @@ window.NIDPIE_GUIDE = {
         <li><b>TAO</b>: the 5… address, plus a free Taostats key (taostats.io/pro) to paste the first time. Free and staked are counted.</li>
         <li>Read every 15 minutes. Every incoming or outgoing movement is added to the purchase history (at the market price of the moment, editable) and notified on Telegram.</li>
         <li>🔗 marks tracked positions; <b>↻ Addresses</b> reads them again right away.</li>
+      </ul>` },
+    { id: 'virt', icon: '🧪', title: 'Virtual portfolios', body: `
+      <p>To practise or test an idea without touching your real portfolio. Home → <b>Virtual portfolios</b> bubble.</p>
+      <ul>
+        <li><b>Fake money</b>: start with an amount (€10,000 by default). <b>Buy</b> and <b>Sell</b> use the live price; you can't spend more than what's left.</li>
+        <li><b>What if I had bought…</b>: pick a past date, NidPie finds that day's closing price and tracks it since.</li>
+        <li><b>Ideas, no limit</b>: a portfolio with no starting amount, to note ideas without counting money; the gain is measured against what you would have "invested".</li>
+        <li>Several portfolios (tabs), to rename, reset or delete; each trade in the history can be removed with ✕, and "Undo" fixes a mistake.</li>
       </ul>` },
     { id: 'plats', icon: '🗂', title: 'My platforms', body: `
       <ul>

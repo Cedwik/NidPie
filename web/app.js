@@ -887,7 +887,7 @@ $('#watchList').addEventListener('touchmove', (e) => {
 
 async function refreshQuotes() {
   if (document.hidden) return;
-  const syms = [...new Set([...S.watch.map((w) => w.symbol), S.symbol, ...(S.positions || []).map((p) => p.symbol), ...((S.positions || []).length || DISP !== 'EUR' ? fxSymbols() : [])])];
+  const syms = [...new Set([...S.watch.map((w) => w.symbol), S.symbol, ...(S.positions || []).map((p) => p.symbol), ...virtSyms(), ...((S.positions || []).length || DISP !== 'EUR' ? fxSymbols() : [])])];
   if (!syms.length) return;
   try {
     const q = await api(`/quotes?symbols=${encodeURIComponent(syms.join(','))}`);
@@ -909,7 +909,7 @@ function updateHeaderQuote() {
   updateTitle();
 }
 // titre de l'onglet : suit la page affichée (graphique : symbole, prix et variation, comme TradingView)
-const PAGE_TITLE = { senti: 'Sentiment du marché', market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda', plats: 'Mes plateformes', guide: "Guide d'utilisation" };
+const PAGE_TITLE = { virt: 'Portefeuilles virtuels', senti: 'Sentiment du marché', market: "Le marché aujourd'hui", port: 'Portefeuille', alarms: 'Alarmes', agenda: 'Agenda', plats: 'Mes plateformes', guide: "Guide d'utilisation" };
 const VIEW_TITLE = { watch: 'Liste de suivi', alarms: 'Alarmes', port: 'Portefeuille', notes: 'Notes', agenda: 'Agenda' };
 function updateTitle() {
   let name;
@@ -2374,7 +2374,7 @@ function newsHtml() {
 // ============================================================ accueil (vue d'ensemble)
 const sparks = {};   // symbole -> { at, vals }
 // page affichée gardée dans l'adresse : un rechargement revient au même endroit
-const PAGE_SLUG = { senti: 'sentiment', market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda', plats: 'plateformes', guide: 'guide' };
+const PAGE_SLUG = { virt: 'virtuel', senti: 'sentiment', market: 'marche', port: 'portefeuille', alarms: 'alarmes', agenda: 'agenda', plats: 'plateformes', guide: 'guide' };
 function saveRoute() {
   let h = '';
   if (!$('#home').hidden) h = 'accueil' + (S.homePage ? '/' + PAGE_SLUG[S.homePage] + (S.homePage === 'market' && S.marketFilter !== 'all' ? '-' + S.marketFilter : '') : '');
@@ -2441,6 +2441,202 @@ function byOrder(list, zone, key) {
   return list.map((x, i) => [x, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map((a) => a[0]);
 }
 S.homePage = null;
+// ---------- portefeuilles virtuels : argent fictif pour s'entraîner, ou idées « si j'avais acheté »
+S.virt = []; S.virtSel = store.get('virt_sel', null);
+const virtSyms = () => [...new Set((S.virt || []).flatMap((p) => p.trades.map((x) => x.symbol)))];
+async function loadVirt() { try { S.virt = (await api('/virtuals')) || []; } catch {} }
+async function saveVirt() { try { S.virt = await api('/virtuals', { method: 'PUT', body: S.virt }); } catch (x) { toast(t(x.message), 'err'); } }
+const todayStr = () => new Date().toISOString().slice(0, 10);
+function virtCalc(pf) {   // positions (coût moyen), argent restant, gains réalisés et latents, en euros
+  const hold = {}; let cash = pf.cash ?? 0, realized = 0, spent = 0;
+  const tr = [...pf.trades].sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+  for (const x of tr) {
+    const h = hold[x.symbol] = hold[x.symbol] || { symbol: x.symbol, name: x.name, qty: 0, cost: 0, cur: x.cur };
+    if (x.kind === 'buy') { h.qty += x.qty; h.cost += x.eur + x.fee; cash -= x.eur + x.fee; spent += x.eur + x.fee; }
+    else { const q = Math.min(x.qty, h.qty), part = h.qty ? h.cost * q / h.qty : 0; realized += x.eur - x.fee - part; h.qty -= q; h.cost -= part; cash += x.eur - x.fee; }
+  }
+  const rows = Object.values(hold).filter((h) => h.qty > 1e-12).map((h) => {
+    const q = S.quotes[h.symbol], v = q ? toEur(h.qty * q.price, q.currency) : null;
+    return { ...h, q, v, gain: v != null ? v - h.cost : null, avg: h.qty ? h.cost / h.qty : 0 };
+  });
+  const value = rows.reduce((s, r) => s + (r.v ?? r.cost), 0), cost = rows.reduce((s, r) => s + r.cost, 0);
+  const latent = value - cost, gain = realized + latent;
+  const base = pf.cash != null ? pf.cash : spent;   // idées : rapporté à ce qui a été « investi »
+  return { rows, cash: pf.cash != null ? cash : null, value, total: (pf.cash != null ? cash : 0) + value, gain, pct: base ? gain / base * 100 : 0, realized, spent };
+}
+function virtBox() {
+  if (!S.virt.length) return `<div class="h-empty">${esc(t('Entraînez-vous avec de l\'argent fictif, ou notez « si j\'avais acheté… ».'))}<br><button class="btn tiny primary" data-hact="v-new" style="margin-top:8px">＋ ${esc(t('Créer'))}</button></div>`;
+  return S.virt.slice(0, 4).map((pf) => { const c = virtCalc(pf);
+    return `<div class="h-row" data-hact="v-open" data-v="${esc(pf.id)}" role="button" tabindex="0"><span class="w-sym"><b>${esc(pf.name)}</b></span><span class="mono pv">${esc(money(c.total, 0))}</span><span class="${c.gain >= 0 ? 'up' : 'down'} mono">${fmtPct(c.pct)}</span></div>`; }).join('');
+}
+function renderVirt(wrap, none) {
+  const acts = `<div class="hd-acts"><button class="btn" data-hact="v-new">＋ ${esc(t('Nouveau portefeuille'))}</button></div>`;
+  const head = detailHead(t('Portefeuilles virtuels'), esc(t('Argent fictif et idées : rien ne touche à votre vrai portefeuille.')), acts);
+  if (!S.virt.length) {
+    wrap(head + `<div class="h-box v-empty"><p>${esc(t('Deux façons de vous en servir :'))}</p>
+      <ul><li><b>${esc(t('S\'entraîner'))}</b> : ${esc(t('partez avec une somme fictive (10 000 € par exemple), achetez et vendez au cours réel, et voyez ce que vous auriez gagné ou perdu.'))}</li>
+      <li><b>${esc(t('Suivre une idée'))}</b> : ${esc(t('notez « si j\'avais acheté telle crypto à telle date » : NidPie retrouve le cours de ce jour-là et suit l\'évolution.'))}</li></ul>
+      <button class="btn primary" data-hact="v-new">＋ ${esc(t('Créer mon premier portefeuille virtuel'))}</button></div>`);
+    return;
+  }
+  const pf = S.virt.find((p) => p.id === S.virtSel) || S.virt[0]; S.virtSel = pf.id;
+  const c = virtCalc(pf);
+  const tabs = `<div class="seg v-tabs">${S.virt.map((p) => `<button data-hact="v-open" data-v="${esc(p.id)}" class="${p.id === pf.id ? 'active' : ''}">${esc(p.name)}</button>`).join('')}</div>`;
+  const stats = `<div class="hd-stats">
+      <div><span>${esc(t('Valeur totale'))}</span><b class="pv">${esc(money(c.total, 2))}</b></div>
+      ${c.cash != null ? `<div><span>${esc(t('Argent fictif restant'))}</span><b class="pv">${esc(money(c.cash, 2))}</b></div>` : `<div><span>${esc(t('« Investi »'))}</span><b class="pv">${esc(money(c.spent, 2))}</b></div>`}
+      <div><span>${esc(t('Gain'))}</span><b class="${c.gain >= 0 ? 'up' : 'down'} pv">${esc(moneySigned(c.gain))} (${fmtPct(c.pct)})</b></div>
+      <div><span>${esc(t('Départ'))}</span><b>${pf.cash != null ? esc(money(pf.cash, 0)) : esc(t('Idées, sans limite'))}</b></div>
+    </div>`;
+  const tools = `<div class="v-tools"><button class="btn primary" data-hact="v-buy">＋ ${esc(t('Acheter'))}</button><button class="btn" data-hact="v-idea">${esc(t('Si j\'avais acheté…'))}</button>
+      <span class="v-sp"></span><button class="btn tiny" data-hact="v-rename">${esc(t('Renommer'))}</button><button class="btn tiny" data-hact="v-reset">${esc(t('Tout recommencer'))}</button><button class="btn tiny" data-hact="v-del">${esc(t('Supprimer'))}</button></div>`;
+  const table = `<div class="h-box hd-table v-table">
+      <div class="hd-row hd-th"><span>${esc(t('Symbole'))}</span><span class="m-hide">${esc(t('Quantité'))}</span><span class="m-hide">${esc(t('Prix moyen'))}</span><span class="m-hide">${esc(t('Cours'))}</span><span>${esc(t('Valeur'))}</span><span>${esc(t('Gain'))}</span><span class="hd-actcell"></span></div>
+      ${c.rows.map((r) => `<div class="hd-row" data-sym="${esc(r.symbol)}" role="button" tabindex="0">
+        <span class="w-sym">${logoHtml(r.symbol)}<span class="hd-n"><b>${esc(shortSym(r.symbol))}</b>${r.name ? `<small>${esc(r.name)}</small>` : ''}</span></span>
+        <span class="mono m-hide pv">${esc(qtyTxt(r.qty))}</span><span class="mono m-hide pv">${esc(money(r.avg, 2))}</span>
+        <span class="mono m-hide">${r.q ? esc(fmt(r.q.price)) + ' ' + esc(r.q.currency || '') : '…'}</span>
+        <span class="mono pv">${r.v != null ? esc(money(r.v, 2)) : '…'}</span>
+        <span class="mono ${r.gain >= 0 ? 'up' : 'down'} pv">${r.gain != null ? esc(moneySigned(r.gain)) + `<small> ${fmtPct(r.cost ? r.gain / r.cost * 100 : 0)}</small>` : ''}</span>
+        <span class="hd-actcell"><button class="btn tiny" data-hact="v-sell" data-v="${esc(r.symbol)}" title="${esc(t('Vendre'))}">${esc(t('Vendre'))}</button></span></div>`).join('')}
+      ${c.rows.length ? '' : `<div class="h-empty">${esc(t('Rien pour l\'instant : cliquez sur « Acheter » ou « Si j\'avais acheté… ».'))}</div>`}
+    </div>`;
+  const hist = [...pf.trades].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+  const histHtml = hist.length ? `<div class="h-sec">${esc(t('Historique'))}</div><div class="h-box v-hist">${hist.map((x) => `<div class="v-tr">
+      <span class="dim small">${esc(new Date(x.date + 'T12:00').toLocaleDateString(LOC, { day: 'numeric', month: 'short', year: '2-digit' }))}</span>
+      <span class="${x.kind === 'buy' ? 'up' : 'down'}">${esc(t(x.kind === 'buy' ? 'Achat' : 'Vente'))}</span>
+      <span><b>${esc(shortSym(x.symbol))}</b> <span class="mono pv">${esc(qtyTxt(x.qty))}</span> <span class="dim">× ${esc(fmt(x.price))} ${esc(x.cur)}</span>${x.note ? ` <small class="dim">· ${esc(x.note)}</small>` : ''}</span>
+      <span class="mono pv">${esc(money(x.eur, 2))}</span>
+      <button class="btn tiny" data-hact="v-deltr" data-v="${esc(x.id)}" title="${esc(t('Supprimer'))}">✕</button></div>`).join('')}</div>` : '';
+  wrap(head + tabs + stats + tools + table + histHtml + `<p class="small dim v-foot">${esc(t('Cours en direct ; pour une date passée, le cours de clôture de ce jour-là. Conversion en euros au taux actuel.'))}</p>`);
+}
+async function virtAction(a, v) {
+  const pf = S.virt.find((p) => p.id === S.virtSel);
+  if (a === 'v-open') { S.virtSel = v; store.set('virt_sel', v); if (S.homePage !== 'virt') return openDetail('virt'); return renderHome(); }
+  if (a === 'v-new') return openVNew();
+  if (!pf) return;
+  if (a === 'v-buy') return openVTrade('buy');
+  if (a === 'v-idea') return openVTrade('buy', null, true);
+  if (a === 'v-sell') return openVTrade('sell', v);
+  if (a === 'v-rename') { const n = prompt(t('Nouveau nom :'), pf.name); if (n && n.trim()) { pf.name = n.trim().slice(0, 40); await saveVirt(); renderHome(); } return; }
+  const before = JSON.parse(JSON.stringify(S.virt));
+  const undo = (msg) => undoable(esc(msg), async () => { S.virt = before; await saveVirt(); renderHome(); });
+  if (a === 'v-reset') { pf.trades = []; await saveVirt(); renderHome(); return undo(t('« {0} » remis à zéro', pf.name)); }
+  if (a === 'v-del') { S.virt = S.virt.filter((p) => p !== pf); S.virtSel = S.virt[0]?.id || null; await saveVirt(); renderHome(); return undo(t('« {0} » supprimé', pf.name)); }
+  if (a === 'v-deltr') { pf.trades = pf.trades.filter((x) => x.id !== v); await saveVirt(); renderHome(); return undo(t('Opération supprimée')); }
+}
+// nouveau portefeuille
+function openVNew() {
+  $('#vnName').value = S.virt.length ? '' : t('Entraînement'); $('#vnCash').value = '10000';
+  $('#vnForm').querySelector('input[value="cash"]').checked = true; $('#vnCashRow').hidden = false;
+  $('#vnDlg').showModal(); $('#vnName').focus();
+}
+$('#vnForm').addEventListener('change', () => { $('#vnCashRow').hidden = $('#vnForm').querySelector('input[name="vnType"]:checked').value !== 'cash'; });
+$('#vnForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (S.virt.length >= 20) { toast(t('20 portefeuilles virtuels au maximum'), 'err'); return; }
+  const idea = $('#vnForm').querySelector('input[name="vnType"]:checked').value !== 'cash';
+  const cash = parseFloat(String($('#vnCash').value).replace(',', '.').replace(/\s/g, ''));
+  if (!idea && !(cash > 0)) { $('#vnCash').focus(); return; }
+  const id = uid().replace(/[^a-z0-9]/gi, '');
+  S.virt.push({ id, name: $('#vnName').value.trim() || t(idea ? 'Mes idées' : 'Entraînement'), cash: idea ? null : cash, created: todayStr(), trades: [] });
+  S.virtSel = id; store.set('virt_sel', id);
+  await saveVirt(); $('#vnDlg').close();
+  if (S.homePage !== 'virt' || $('#home').hidden) { showHome(true); openDetail('virt'); } else renderHome();
+});
+// acheter / vendre (au cours du jour ou d'une date passée)
+let vt = { kind: 'buy', sym: null, cur: '', name: '', priceAuto: true };
+function openVTrade(kind, sym = null, past = false) {
+  vt = { kind, sym: null, cur: '', name: '', priceAuto: true };
+  $('#vtTitle').textContent = t(kind === 'buy' ? (past ? 'Si j\'avais acheté…' : 'Acheter (argent fictif)') : 'Vendre');
+  $('#vtSym').value = ''; $('#vtSymList').innerHTML = ''; $('#vtAmt').value = ''; $('#vtFee').value = ''; $('#vtNote').value = ''; $('#vtPrice').value = '';
+  $('#vtDate').value = todayStr(); $('#vtDate').max = todayStr();
+  $('#vtMode').value = kind === 'sell' ? 'qty' : 'eur';
+  $('#vtErr').textContent = ''; $('#vtPrev').textContent = '';
+  $('#vtDlg').showModal();
+  if (sym) { vtPick(sym, S.quotes[sym]?.name || ''); if (kind === 'sell') { const h = virtCalc(S.virt.find((p) => p.id === S.virtSel)).rows.find((r) => r.symbol === sym); if (h) $('#vtAmt').value = String(+h.qty.toFixed(8)); vtPreview(); } }
+  else { $('#vtSym').focus(); vtSuggest(''); }
+  if (past) { const d = new Date(); d.setFullYear(d.getFullYear() - 1); $('#vtDate').value = d.toISOString().slice(0, 10); $('#vtDate').focus(); }
+}
+let vtSearchT = null;
+function vtSuggest(q) {
+  const Q = q.trim().toUpperCase();
+  const pf = S.virt.find((p) => p.id === S.virtSel);
+  const local = [...new Map([...(pf ? virtCalc(pf).rows.map((r) => [r.symbol, r.name]) : []), ...S.watch.map((w) => [w.symbol, w.name]), ...S.positions.map((p) => [p.symbol, p.name])])].filter(([s, n]) => !Q || s.toUpperCase().includes(Q) || (n || '').toUpperCase().includes(Q)).slice(0, 8);
+  const draw = (list) => { $('#vtSymList').innerHTML = list.map(([s, n]) => `<button type="button" class="vt-opt" data-sym="${esc(s)}" data-name="${esc(n || '')}">${logoHtml(s)}<b>${esc(shortSym(s))}</b><small>${esc(n || '')}</small></button>`).join(''); };
+  draw(local);
+  clearTimeout(vtSearchT);
+  if (Q.length >= 2) vtSearchT = setTimeout(async () => {
+    try { const r = await api('/search?q=' + encodeURIComponent(q.trim())); const m = new Map(local); r.forEach((x) => { if (!m.has(x.symbol)) m.set(x.symbol, x.name); }); draw([...m].slice(0, 10)); } catch {}
+  }, 250);
+}
+function vtPick(sym, name) {
+  vt.sym = sym; vt.name = name; $('#vtSym').value = shortSym(sym) + (name ? ' · ' + name : ''); $('#vtSymList').innerHTML = '';
+  vtPrice();
+}
+async function vtPrice() {   // cours : en direct pour aujourd'hui, clôture du jour pour une date passée
+  if (!vt.sym) return;
+  $('#vtErr').textContent = '';
+  const d = $('#vtDate').value || todayStr();
+  $('#vtPrice').placeholder = t('Recherche du cours…');
+  try {
+    if (d >= todayStr()) {
+      let q = S.quotes[vt.sym];
+      if (!q) { const r = await api('/quotes?symbols=' + encodeURIComponent(vt.sym)); S.quotes = { ...S.quotes, ...r }; q = S.quotes[vt.sym]; }
+      if (q) { vt.cur = q.currency || ''; if (vt.priceAuto) $('#vtPrice').value = String(q.price); }
+    } else {
+      const end = Date.parse(d + 'T23:59:59Z') / 1000, sym = encodeURIComponent(vt.sym);
+      const get = async (q) => { const r = await api(`/candles?symbol=${sym}&${q}`); if (r?.currency) vt.cur = r.currency; return r?.candles || r || []; };
+      let bars = await get('tf=1d'), hit = null;
+      for (let k = 0; k < 6 && bars.length; k++) {   // remonte le temps par pages jusqu'à la date voulue
+        if (bars[0].time <= end) { hit = [...bars].reverse().find((b) => b.time <= end); break; }
+        bars = await get(`tf=1d&before=${bars[0].time}`);
+      }
+      if (!hit) hit = [...(await get('tf=1w'))].reverse().find((b) => b.time <= end);
+      if (!S.quotes[vt.sym]) { try { S.quotes = { ...S.quotes, ...(await api('/quotes?symbols=' + encodeURIComponent(vt.sym))) }; } catch {} }
+      vt.cur = vt.cur || S.quotes[vt.sym]?.currency || '';
+      if (hit && vt.priceAuto) $('#vtPrice').value = String(+hit.close.toPrecision(8));
+      if (!hit) $('#vtErr').textContent = t('Pas de cours trouvé pour cette date : saisissez-le à la main.');
+    }
+  } catch { $('#vtErr').textContent = t('Cours introuvable : saisissez-le à la main.'); }
+  $('#vtPrice').placeholder = '';
+  vtPreview();
+}
+const vtNum = (sel) => parseFloat(String($(sel).value).replace(',', '.').replace(/\s/g, ''));
+function vtCompute() {
+  const price = vtNum('#vtPrice'), amt = vtNum('#vtAmt'), fee = vtNum('#vtFee') || 0;
+  if (!vt.sym || !(price > 0) || !(amt > 0)) return null;
+  const rate = toEur(1, vt.cur) || 1;   // 1 unité de devise du symbole en euros
+  const qty = $('#vtMode').value === 'eur' ? amt / (price * rate) : amt;
+  return { qty, price, fee, eur: qty * price * rate };
+}
+function vtPreview() {
+  const c = vtCompute();
+  if (!c) { $('#vtPrev').textContent = ''; return; }
+  const pf = S.virt.find((p) => p.id === S.virtSel), calc = virtCalc(pf);
+  let txt = t('{0} {1} à {2} {3} = {4}', qtyTxt(c.qty), shortSym(vt.sym), fmt(c.price), vt.cur, money(c.eur, 2));
+  if (calc.cash != null) txt += ' · ' + t('reste {0}', money(calc.cash + (vt.kind === 'buy' ? -1 : 1) * c.eur - c.fee, 2));
+  $('#vtPrev').textContent = txt;
+}
+$('#vtSym').addEventListener('input', (e) => { vt.sym = null; vtSuggest(e.target.value); });
+$('#vtSym').addEventListener('focus', (e) => { if (!vt.sym) vtSuggest(e.target.value); });
+$('#vtSymList').addEventListener('click', (e) => { const b = e.target.closest('[data-sym]'); if (b) vtPick(b.dataset.sym, b.dataset.name); });
+$('#vtDate').addEventListener('change', () => { vt.priceAuto = true; vtPrice(); });
+$('#vtPrice').addEventListener('input', () => { vt.priceAuto = false; vtPreview(); });
+['#vtAmt', '#vtFee', '#vtMode'].forEach((s) => $(s).addEventListener('input', vtPreview));
+$('#vtForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pf = S.virt.find((p) => p.id === S.virtSel); if (!pf) return;
+  if (!vt.sym) { $('#vtErr').textContent = t('Choisissez un symbole dans la liste.'); $('#vtSym').focus(); return; }
+  const c = vtCompute(); if (!c) { $('#vtErr').textContent = t('Indiquez un montant et un cours.'); return; }
+  const calc = virtCalc(pf);
+  if (vt.kind === 'buy' && calc.cash != null && c.eur + c.fee > calc.cash + 1e-6) { $('#vtErr').textContent = t('Pas assez d\'argent fictif : il reste {0}.', money(calc.cash, 2)); return; }
+  if (vt.kind === 'sell') { const h = calc.rows.find((r) => r.symbol === vt.sym); if (!h || c.qty > h.qty * (1 + 1e-9)) { $('#vtErr').textContent = t('Vous n\'en détenez que {0}.', h ? qtyTxt(h.qty) : '0'); return; } }
+  pf.trades.push({ id: uid().replace(/[^a-z0-9]/gi, ''), date: $('#vtDate').value || todayStr(), kind: vt.kind, symbol: vt.sym, name: vt.name, qty: c.qty, price: c.price, cur: vt.cur, eur: c.eur, fee: c.fee, note: $('#vtNote').value.trim() });
+  await saveVirt(); $('#vtDlg').close(); refreshQuotes(); renderHome();
+  toast(t(vt.kind === 'buy' ? 'Achat fictif enregistré' : 'Vente fictive enregistrée'));
+});
+
 // ---------- sentiment : indice crypto « peur et avidité » (0 à 100)
 const SENTI = [[25, 'Peur extrême'], [45, 'Peur'], [56, 'Neutre'], [76, 'Avidité'], [101, 'Avidité extrême']];
 const sentiLabel = (v) => t(SENTI.find((s) => v < s[0])[1]);
@@ -2505,6 +2701,7 @@ function renderHome() {
     ${week.length ? `${hsec('week', 'Cette semaine', week.length)}<div class="h-week"${secHide('week')}>${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
     ${hsec('today', "Aujourd'hui")}
     <div class="h-grid" data-zone="today"${secHide('today')}>${byOrder([
+        ['virt', `<div class="h-box" data-page="virt" data-hkey="virt"><h3>${esc(t('Portefeuilles virtuels'))}<button data-page="virt">${esc(t('Détails'))} ›</button></h3>${virtBox()}</div>`],
         ['senti', `<div class="h-box" data-page="senti" data-hkey="senti"><h3>${esc(t('Sentiment'))}<button data-page="senti">${esc(t('Détails'))} ›</button></h3>${sentiBox()}</div>`],
         ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>`],
         ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>`],
@@ -2735,6 +2932,7 @@ function renderDetail() {
   }
 
   const PLAT_GUIDE = [["Le staking en bref", ["Staker, c'est immobiliser des cryptos pour aider un réseau à fonctionner, en échange de récompenses.", "Pour récupérer des cryptos stakées, il faut souvent une période de déblocage : de quelques jours à plusieurs semaines selon le réseau. Pendant ce temps, elles ne rapportent plus et ne peuvent pas être vendues.", "Sur une plateforme (Coinbase, Kraken…), la plateforme stake pour vous et garde une commission. Sur un Ledger, vous choisissez vous-même le validateur dans l'application officielle.", "Notez dans le mémo de la plateforme : quoi, combien, depuis quand, et comment l'arrêter."]], ["Avant chaque envoi", ["Le réseau doit être le même des deux côtés (par exemple Ethereum vers Ethereum). Un mauvais réseau peut faire perdre les fonds.", "Pour un premier envoi vers une nouvelle adresse, faites d'abord un petit envoi de test.", "Vérifiez les premiers et les derniers caractères de l'adresse après l'avoir collée.", "Certaines plateformes demandent un mémo ou un tag en plus de l'adresse : sans lui, les fonds peuvent ne pas arriver."]], ["Phrase de récupération", ["Ne la tapez jamais sur un site, un ordinateur ou un téléphone, et ne la prenez jamais en photo.", "Personne n'a de raison légitime de vous la demander : ni Ledger, ni une plateforme, ni un support technique.", "Ne l'écrivez pas non plus dans les mémos de NidPie : ils sont enregistrés sur votre serveur, pas sur papier."]], ["Garder une trace", ["Ajoutez chaque achat ou vente avec sa date, son prix et ses frais : NidPie en déduit votre quantité et votre prix moyen.", "Cet historique aide aussi à préparer ses obligations fiscales. Renseignez-vous auprès d'un conseiller ou du SPF Finances pour votre situation."]], ["À vérifier de temps en temps", ["Les récompenses de staking arrivent-elles toujours ?", "La plateforme a-t-elle changé ses conditions, ses frais ou la liste des cryptos proposées ?", "Le Ledger est-il à jour ? Faites les mises à jour uniquement depuis l'application officielle.", "Retirez les anciennes autorisations données à des applications ou des sites que vous n'utilisez plus."]]];
+  if (p === 'virt') { renderVirt(wrap, none); return; }
   if (p === 'senti') {
     const d = S.senti?.days || [];
     if (!d.length) { wrap(detailHead(t('Sentiment du marché')) + none('Indice en chargement…')); return; }
@@ -2927,6 +3125,7 @@ document.addEventListener('drop', (e) => {
 });
 
 async function detailAction(a, v) {
+  if (a.startsWith('v-')) return virtAction(a, v);
   if (a === 'back') return openDetail(null);
   if (a === 'chart') { showHome(false); return mobile() ? setView('chart') : null; }
   if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
@@ -2961,6 +3160,7 @@ async function detailAction(a, v) {
 async function loadHomeData() {
   loadNews().then(renderHome);
   loadSentiment(); setInterval(loadSentiment, 30 * 60 * 1000);
+  loadVirt().then(() => { refreshQuotes(); if (!$('#home').hidden) renderHome(); });
   refreshQuotes().then(renderHome);
   loadAgenda().then(renderHome).catch(() => {});
   await Promise.all(homeFavs().map(async (w) => {
