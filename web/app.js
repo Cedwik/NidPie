@@ -2733,9 +2733,21 @@ function renderHome() {
     Object.assign(el.style, { width: r.width + 'px', height: r.height + 'px', left: r.left + 'px', top: r.top + 'px' });
     el.classList.add('h-lift'); document.body.classList.add('h-dragging');
     S.homeDrag = true; navigator.vibrate?.(12);
+    drag.lx = x; drag.ly = y; requestAnimationFrame(autoScroll);
+  }
+  // défilement automatique quand on approche le haut ou le bas de l'écran avec une bulle
+  function autoScroll() {
+    if (!drag) return;
+    const box = $('#home'), r = box.getBoundingClientRect(), edge = Math.min(90, r.height * 0.15);
+    const dyTop = drag.ly - r.top, dyBot = r.bottom - drag.ly;
+    let v = 0;
+    if (dyTop < edge) v = -Math.ceil(14 * (1 - Math.max(0, dyTop) / edge)) - 2;
+    else if (dyBot < edge) v = Math.ceil(14 * (1 - Math.max(0, dyBot) / edge)) + 2;
+    if (v) { const before = box.scrollTop; box.scrollTop += v; if (box.scrollTop !== before) move(drag.lx, drag.ly); }
+    requestAnimationFrame(autoScroll);
   }
   function move(x, y) {
-    const { el, zone, ph } = drag;
+    const { el, zone, ph } = drag; drag.lx = x; drag.ly = y;
     el.style.left = x - drag.dx + 'px'; el.style.top = y - drag.dy + 'px';
     el.style.pointerEvents = 'none';
     const over = document.elementFromPoint(x, y)?.closest('[data-hkey]');
