@@ -162,6 +162,11 @@ if (QP.get('code')) { CODE = QP.get('code'); store.set('code', CODE); }
 if (QP.get('symbol')) S.symbol = QP.get('symbol');
 if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(null, '', location.pathname + location.hash);
 if (IN_APP) document.body.classList.add('in-app');
+// dans l'appli Android, un téléchargement sur le serveur ne fait rien : on passe par GitHub, qui s'ouvre dans le navigateur du téléphone
+if (IN_APP) document.querySelectorAll('a[href^="download/"]').forEach((a) => {
+  a.href = 'https://github.com/Cedwik/Vigie/releases/latest/download/' + a.getAttribute('href').slice(9);
+  a.removeAttribute('download'); a.target = '_blank'; a.rel = 'noopener';
+});
 
 // ============================================================ connexion
 // trois façons d'entrer : identifiant + mot de passe, création de compte, ou code d'accès du serveur (propriétaire)

@@ -49,6 +49,13 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         web.setBackgroundColor(getColor(R.color.bg));
         web.setWebChromeClient(new WebChromeClient());   // nécessaire pour confirm() / prompt() du site
+        // téléchargements (APK, sauvegardes…) : confiés au navigateur du téléphone, qui sait les enregistrer
+        web.setDownloadListener((url, ua, disposition, mime, length) -> {
+            Uri u = Uri.parse(url);
+            if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
