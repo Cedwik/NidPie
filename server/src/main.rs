@@ -127,6 +127,7 @@ async fn main() {
         .route("/search", get(search))
         .route("/candles", get(candles))
         .route("/quotes", get(quotes))
+        .route("/movers", get(get_movers))
         .route("/watchlist", get(get_watchlist).put(put_watchlist))
         .route("/groups", get(get_groups).put(put_groups))
         .route("/alarms", get(get_alarms).post(add_alarm))
@@ -972,6 +973,20 @@ async fn candles(State(st): State<AppState>, Query(q): Query<CandlesQ>) -> ApiRe
 #[derive(Deserialize)]
 struct QuotesQ {
     symbols: String,
+}
+/// Plus fortes hausses et baisses de tout le marché, gardées 5 minutes.
+async fn get_movers(State(st): State<AppState>) -> Json<Value> {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
+    if let Some((at, v)) = CACHE.lock().unwrap().as_ref() {
+        if at.elapsed() < std::time::Duration::from_secs(300) {
+            return Json(v.clone());
+        }
+    }
+    let v = st.market.movers().await;
+    if !v["crypto"].is_null() || !v["stocks"].is_null() {
+        *CACHE.lock().unwrap() = Some((std::time::Instant::now(), v.clone()));
+    }
+    Json(v)
 }
 async fn quotes(State(st): State<AppState>, Query(q): Query<QuotesQ>) -> Json<Value> {
     let syms: Vec<String> = q.symbols.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(60).collect();

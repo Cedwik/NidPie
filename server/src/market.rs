@@ -1,7 +1,7 @@
 //! Données de marché : Binance (cryptos, symboles "BINANCE:XXX") et Yahoo Finance (actions, indices, ETF…).
 use rand::{Rng, SeedableRng};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -312,6 +312,66 @@ impl Market {
             out.insert(s, q);
         }
         out
+    }
+
+    /// Plus fortes hausses et baisses de tout le marché : cryptos (Binance, paires USDT assez échangées) et actions (Yahoo).
+    pub async fn movers(&self) -> Value {
+        if self.mock {
+            let mk = |p: &str, list: &[(&str, &str, f64, f64)]| -> Vec<Value> {
+                list.iter().map(|(s, n, px, c)| json!({ "symbol": format!("{p}{s}"), "name": n, "price": px, "change_pct": c, "currency": if p.is_empty() { "USD" } else { "USDT" } })).collect()
+            };
+            return json!({
+                "crypto": { "up": mk("BINANCE:", &[("PEPEUSDT", "PEPE / USDT", 0.0000123, 24.6), ("SUIUSDT", "SUI / USDT", 4.12, 15.2), ("INJUSDT", "INJ / USDT", 31.4, 11.8), ("NEARUSDT", "NEAR / USDT", 2.95, 9.4)]),
+                            "down": mk("BINANCE:", &[("WIFUSDT", "WIF / USDT", 1.92, -14.1), ("ARBUSDT", "ARB / USDT", 0.61, -9.3), ("OPUSDT", "OP / USDT", 1.48, -7.7), ("APTUSDT", "APT / USDT", 7.8, -6.2)]) },
+                "stocks": { "up": mk("", &[("PLTR", "Palantir", 74.1, 8.9), ("AMD", "AMD", 182.2, 6.1), ("TSLA", "Tesla", 412.0, 4.4)]),
+                            "down": mk("", &[("INTC", "Intel", 19.7, -7.5), ("NKE", "Nike", 71.3, -4.9), ("PFE", "Pfizer", 25.1, -3.2)]) },
+            });
+        }
+        let crypto = async {
+            let v = self.get_json(&BINANCE_HOSTS, "/api/v3/ticker/24hr?type=MINI").await.ok()?;
+            const STABLE: &[&str] = &["USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "EUR", "USDE", "PAXG", "XUSD", "USD1", "AEUR", "EURI", "BFUSD", "RLUSD"];
+            let mut rows: Vec<(String, f64, f64)> = v
+                .as_array()?
+                .iter()
+                .filter_map(|t| {
+                    let s = t["symbol"].as_str()?;
+                    let base = s.strip_suffix("USDT")?;
+                    if base.is_empty() || STABLE.contains(&base) || base.ends_with("UP") || base.ends_with("DOWN") || base.ends_with("BULL") || base.ends_with("BEAR") {
+                        return None;
+                    }
+                    let num = |k: &str| t[k].as_str().and_then(|x| x.parse::<f64>().ok());
+                    let (last, open, vol) = (num("lastPrice")?, num("openPrice")?, num("quoteVolume")?);
+                    if vol < 3_000_000.0 || open <= 0.0 || last <= 0.0 {
+                        return None; // trop peu échangée : variations sans signification
+                    }
+                    Some((s.to_string(), last, (last / open - 1.0) * 100.0))
+                })
+                .collect();
+            rows.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+            let row = |(s, p, c): &(String, f64, f64)| json!({ "symbol": format!("BINANCE:{s}"), "name": format!("{} / USDT", s.trim_end_matches("USDT")), "price": p, "change_pct": c, "currency": "USDT" });
+            let up: Vec<Value> = rows.iter().filter(|r| r.2 > 0.0).take(10).map(row).collect();
+            let down: Vec<Value> = rows.iter().rev().filter(|r| r.2 < 0.0).take(10).map(row).collect();
+            Some(json!({ "up": up, "down": down }))
+        };
+        let stocks = async {
+            let get = |id: &'static str| async move {
+                let v = self.get_json(&YAHOO_HOSTS, &format!("/v1/finance/screener/predefined/saved?scrIds={id}&count=10&lang=en-US&region=US")).await.ok()?;
+                let list = v["finance"]["result"][0]["quotes"].as_array()?.iter().filter_map(|q| {
+                    Some(json!({
+                        "symbol": q["symbol"].as_str()?,
+                        "name": q["shortName"].as_str().or(q["longName"].as_str()).unwrap_or(""),
+                        "price": q["regularMarketPrice"].as_f64().or(q["regularMarketPrice"]["raw"].as_f64())?,
+                        "change_pct": q["regularMarketChangePercent"].as_f64().or(q["regularMarketChangePercent"]["raw"].as_f64())?,
+                        "currency": q["currency"].as_str().unwrap_or("USD"),
+                    }))
+                }).collect::<Vec<Value>>();
+                Some(list)
+            };
+            let (up, down) = tokio::join!(get("day_gainers"), get("day_losers"));
+            if up.is_none() && down.is_none() { None } else { Some(json!({ "up": up.unwrap_or_default(), "down": down.unwrap_or_default() })) }
+        };
+        let (c, s) = tokio::join!(crypto, stocks);
+        json!({ "crypto": c, "stocks": s })
     }
 
     async fn binance_quotes(&self, syms: &[&String]) -> Res<HashMap<String, Quote>> {

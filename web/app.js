@@ -2441,6 +2441,22 @@ function byOrder(list, zone, key) {
   return list.map((x, i) => [x, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map((a) => a[0]);
 }
 S.homePage = null;
+// ---------- plus fortes hausses et baisses : mes suivis, ou tout le marché (cryptos Binance, actions Yahoo)
+S.movers = null;
+const movSrc = () => store.get('mov_src', 'watch');
+async function loadMovers() { try { S.movers = await api('/movers'); } catch {} if (!$('#home').hidden && !S.homeDrag) renderHome(); }
+function movSeg() {
+  const cur = movSrc();
+  return `<div class="mov-seg" role="tablist">${[['watch', 'Suivis'], ['crypto', 'Crypto'], ['stocks', 'Actions']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? 'active' : ''}" data-hact="mov-src" data-v="${k}">${esc(t(l))}</button>`).join('')}</div>`;
+}
+function movRows(dir) {
+  const src = movSrc(), list = S.movers?.[src]?.[dir];
+  if (!S.movers) return `<div class="h-empty">${esc(t('Chargement…'))}</div>`;
+  if (!list) return `<div class="h-empty">${esc(t(src === 'stocks' ? 'Classement des actions indisponible pour le moment.' : 'Classement indisponible pour le moment.'))}</div>`;
+  if (!list.length) return `<div class="h-empty">${esc(t(dir === 'up' ? 'Aucune hausse pour le moment.' : 'Aucune baisse pour le moment.'))}</div>`;
+  return list.slice(0, 4).map((m) => `<button class="h-row" data-sym="${esc(m.symbol)}" title="${esc(m.name)}"><div class="w-sym">${logoHtml(m.symbol, 'sm')} ${esc(shortSym(m.symbol))}</div><div>${fmtShort(m.price)} &nbsp;<b class="${m.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(m.change_pct)}</b></div></button>`).join('');
+}
+
 // ---------- portefeuilles virtuels : argent fictif pour s'entraîner, ou idées « si j'avais acheté »
 S.virt = []; S.virtSel = store.get('virt_sel', null);
 const virtSyms = () => [...new Set((S.virt || []).flatMap((p) => p.trades.map((x) => x.symbol)))];
@@ -2703,8 +2719,8 @@ function renderHome() {
     <div class="h-grid" data-zone="today"${secHide('today')}>${byOrder([
         ['virt', `<div class="h-box" data-page="virt" data-hkey="virt"><h3>${esc(t('Portefeuilles virtuels'))}<button data-page="virt">${esc(t('Détails'))} ›</button></h3>${virtBox()}</div>`],
         ['senti', `<div class="h-box" data-page="senti" data-hkey="senti"><h3>${esc(t('Sentiment'))}<button data-page="senti">${esc(t('Détails'))} ›</button></h3>${sentiBox()}</div>`],
-        ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>`],
-        ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>`],
+        ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${movSeg()}${movSrc() === 'watch' ? ups.map(row).join('') || none('Aucune hausse pour le moment.') : movRows('up')}</div>`],
+        ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${movSeg()}${movSrc() === 'watch' ? downs.map(row).join('') || none('Aucune baisse pour le moment.') : movRows('down')}</div>`],
         ['port', `<div class="h-box" data-page="port" data-hkey="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${PV(money(total, 2))}</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${PV((portDay().eur >= 0 ? '+' : '') + money(portDay().eur, 2))} ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>`],
         ['alarms', `<div class="h-box" data-page="alarms" data-hkey="alarms"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-page="alarms">${esc(t('Détails'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>`],
         ['agenda', `<div class="h-box" data-page="agenda" data-hkey="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>`],
@@ -3138,6 +3154,7 @@ document.addEventListener('drop', (e) => {
 
 async function detailAction(a, v) {
   if (a.startsWith('v-')) return virtAction(a, v);
+  if (a === 'mov-src') { store.set('mov_src', v); if (v !== 'watch' && !S.movers) loadMovers(); return renderHome(); }
   if (a === 'back') return openDetail(null);
   if (a === 'chart') { showHome(false); return mobile() ? setView('chart') : null; }
   if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
@@ -3172,6 +3189,7 @@ async function detailAction(a, v) {
 async function loadHomeData() {
   loadNews().then(renderHome);
   loadSentiment(); setInterval(loadSentiment, 30 * 60 * 1000);
+  loadMovers(); setInterval(loadMovers, 5 * 60 * 1000);
   loadVirt().then(() => { refreshQuotes(); if (!$('#home').hidden) renderHome(); });
   refreshQuotes().then(renderHome);
   loadAgenda().then(renderHome).catch(() => {});
