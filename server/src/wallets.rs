@@ -22,6 +22,7 @@ pub const ASSETS: &[(&str, &str, &str, u32, &str)] = &[
     ("eth", "CBETH", "0xBe9895146f7AF43049ca1c1AE358B0541Ea49704", 18, "cbETH (ETH staké Coinbase)"),
     ("eth", "RETH", "0xae78736Cd615f374D3085123A210448E74Fc6393", 18, "rETH (ETH staké Rocket Pool)"),
     ("eth", "WETH", "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", 18, "WETH (Ether emballé)"),
+    ("eth", "LCETH", "0xC4DCB059dD98B45B090Da8982234C61D0b9e84f9", 18, "ETH staké Kiln (Ledger Live, lcETH, en ETH)"),
     ("eth", "WBTC", "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", 8, "WBTC (Bitcoin sur Ethereum)"),
     ("eth", "CBBTC", "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf", 8, "cbBTC (Bitcoin Coinbase)"),
     ("eth", "LINK", "0x514910771AF9Ca656af840dff83E8264EcF986CA", 18, "Chainlink"),
@@ -95,6 +96,10 @@ pub fn ticker(chain: &str, asset: &str) -> String {
         ("sol", "native" | "staked") => "SOL".into(),
         ("tao", _) => "TAO".into(),
         ("near", _) => "NEAR".into(),
+        // jetons qui valent (à peu près) la crypto d'origine : même cours
+        ("eth" | "arbitrum" | "base" | "optimism", "WETH" | "STETH" | "LCETH") => "ETH".into(),
+        ("bsc", "WBNB") => "BNB".into(),
+        (_, "WBTC" | "CBBTC" | "BTCB") => "BTC".into(),
         ("dot", _) => "DOT".into(),
         ("polygon", "native") => "POL".into(),
         ("arbitrum" | "base" | "optimism", "native") => "ETH".into(),
@@ -127,6 +132,10 @@ pub const EVM: &[(&str, &str)] = &[
     ("optimism", "https://optimism-rpc.publicnode.com"),
     ("avax", "https://avalanche-c-chain-rpc.publicnode.com"),
 ];
+/// Fonction lue sur le contrat : solde du jeton, ou valeur en ETH pour les jetons de staking Kiln (Native20).
+fn evm_selector(asset: &str) -> &'static str {
+    if asset == "LCETH" { "0x3af9e669" } else { "0x70a08231" } // balanceOfUnderlying(address) / balanceOf(address)
+}
 fn evm_rpc(chain: &str) -> Option<&'static str> {
     EVM.iter().find(|e| e.0 == chain).map(|e| e.1)
 }
@@ -207,7 +216,7 @@ pub async fn balance(http: &reqwest::Client, chain: &str, address: &str, asset_i
             let raw = if contract.is_empty() {
                 evm_call(http, rpc, "eth_getBalance", json!([address, "latest"])).await?
             } else {
-                let data = format!("0x70a08231{:0>64}", address.trim_start_matches("0x").to_lowercase());
+                let data = format!("{}{:0>64}", evm_selector(asset_id), address.trim_start_matches("0x").to_lowercase());
                 evm_call(http, rpc, "eth_call", json!([{ "to": contract, "data": data }, "latest"])).await?
             };
             Ok(hex_to_f64(&raw)? / scale)
@@ -533,7 +542,7 @@ pub async fn explore(http: &reqwest::Client, chain: &str, address: &str, tao_key
                     if a.2.is_empty() {
                         json!({ "jsonrpc": "2.0", "id": i, "method": "eth_getBalance", "params": [address, "latest"] })
                     } else {
-                        json!({ "jsonrpc": "2.0", "id": i, "method": "eth_call", "params": [{ "to": a.2, "data": format!("0x70a08231{addr:0>64}") }, "latest"] })
+                        json!({ "jsonrpc": "2.0", "id": i, "method": "eth_call", "params": [{ "to": a.2, "data": format!("{}{addr:0>64}", evm_selector(a.1)) }, "latest"] })
                     }
                 })
                 .collect();
@@ -785,7 +794,9 @@ mod tests {
         assert_eq!(tao_parse(&serde_json::json!({ "data": [] })), Ok((0.0, 0.0, 0.0)));
         assert!(!valid_address("near", "462A3AA773E6B6242DEC43CF0EF183892D56BE04D27CE514B41FA462F41B98C3"));
         assert_eq!(base64_std(b"{\"a\":1}"), "eyJhIjoxfQ==");
-        assert_eq!(ticker("eth", "STETH"), "STETH");
+        assert_eq!(ticker("eth", "STETH"), "ETH");
+        assert_eq!(ticker("eth", "LCETH"), "ETH");
+        assert_eq!(ticker("bsc", "BTCB"), "BTC");
         assert!(valid_address("sol", "So11111111111111111111111111111111111111112"));
         assert!(!valid_address("sol", "abc"));
         assert_eq!(hex_to_f64("0x0").unwrap(), 0.0);
