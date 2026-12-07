@@ -849,3 +849,13 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .senti-help { max-width: 760px; line-height: 1.55; }
 .w-copy { background: none; border: 0; padding: 4px 2px; color: inherit; font: inherit; cursor: pointer; text-align: left; border-radius: 6px; }
 .w-copy:hover { color: var(--accent); }
+
+/* sections repliables de l'accueil */
+.h-sec-btn { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; padding: 4px 0; cursor: pointer; font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); text-align: left; min-height: 32px; }
+.h-sec-btn:hover { color: var(--text); }
+.h-sec-btn i { font-style: normal; display: inline-block; width: 12px; transition: transform .15s; }
+.h-sec-btn.closed i { transform: rotate(-90deg); }
+.h-sec-btn.closed { margin-bottom: 0; }
+.h-sec-n { background: var(--line); color: var(--text); border-radius: 999px; padding: 0 6px; font-size: 10px; letter-spacing: 0; }
+@media (prefers-reduced-motion: reduce) { .h-sec-btn i { transition: none; } }
+.h-sec-btn.closed { margin: 12px 0 0; }

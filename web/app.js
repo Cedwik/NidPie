@@ -2415,6 +2415,19 @@ function sentiBox() {
   return `<div class="senti-box">${gaugeSvg(v)}<b style="color:${sentiColor(v)}">${esc(sentiLabel(v))}</b>
     <span class="dim small">${y != null ? esc(t('hier {0}', y)) : ''}${w != null ? ' · ' + esc(t('il y a 7 j : {0}', w)) : ''}</span></div>`;
 }
+// sections de l'accueil repliables (clic sur le titre), état retenu
+const secClosed = (k) => (store.get('home_closed', []) || []).includes(k);
+const secHide = (k) => (secClosed(k) ? ' hidden' : '');
+function hsec(k, title, n) {
+  const c = secClosed(k);
+  return `<button type="button" class="h-sec h-sec-btn${c ? ' closed' : ''}" data-sectog="${k}" aria-expanded="${!c}" title="${esc(t(c ? 'Déplier' : 'Replier'))}"><i>▾</i>${esc(t(title))}${c && n ? ` <span class="h-sec-n">${n}</span>` : ''}</button>`;
+}
+$('#home').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sectog]'); if (!b) return;
+  const k = b.dataset.sectog, list = (store.get('home_closed', []) || []).filter((x) => x !== k);
+  if (!secClosed(k)) list.push(k);
+  store.set('home_closed', list); renderHome();
+});
 function renderHome() {
   if ($('#home').hidden || S.homeDrag) return;   // pas de rafraîchissement pendant qu'on déplace une bulle
   if (S.homePage) return renderDetail();
@@ -2439,11 +2452,11 @@ function renderHome() {
   const none = (txt) => `<div class="h-empty">${esc(t(txt))}</div>`;
   $('#home').innerHTML = `<div class="h-wrap">
     <div class="h-head"><div><h1>${esc(t("Vue d'ensemble"))}</h1><span class="dim small">${esc(new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div><div class="h-head-acts"><button class="btn" data-page="guide">📖 ${esc(t('Guide'))}</button><button class="btn" data-hact="chart">📈 ${esc(t('Graphique'))} ›</button></div></div>
-    <div class="h-sec">${esc(t(S.watch.some((w) => w.fav) ? 'Favoris' : 'Liste de suivi'))}</div>
-    <div class="h-cards" data-zone="fav">${cards || none('Votre liste est vide.')}</div>
-    ${week.length ? `<div class="h-sec">${esc(t('Cette semaine'))}</div><div class="h-week">${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
-    <div class="h-sec">${esc(t("Aujourd'hui"))}</div>
-    <div class="h-grid" data-zone="today">${byOrder([
+    ${hsec('fav', S.watch.some((w) => w.fav) ? 'Favoris' : 'Liste de suivi')}
+    <div class="h-cards" data-zone="fav"${secHide('fav')}>${cards || none('Votre liste est vide.')}</div>
+    ${week.length ? `${hsec('week', 'Cette semaine', week.length)}<div class="h-week"${secHide('week')}>${week.map((e) => `<button class="h-wk ${e.kind}" data-sym="${esc(e.sym)}"><b>${esc(new Date(e.t * 1000).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }))}</b>${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))}<span>${esc(e.txt)}</span></button>`).join('')}</div>` : ''}
+    ${hsec('today', "Aujourd'hui")}
+    <div class="h-grid" data-zone="today"${secHide('today')}>${byOrder([
         ['senti', `<div class="h-box" data-page="senti" data-hkey="senti"><h3>${esc(t('Sentiment'))}<button data-page="senti">${esc(t('Détails'))} ›</button></h3>${sentiBox()}</div>`],
         ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${ups.map(row).join('') || none('Aucune hausse pour le moment.')}</div>`],
         ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${downs.map(row).join('') || none('Aucune baisse pour le moment.')}</div>`],
@@ -2453,8 +2466,8 @@ function renderHome() {
         ['plats', `<div class="h-box" data-page="plats" data-hkey="plats"><h3>${esc(t('Mes plateformes'))}<button data-page="plats">${esc(t('Détails'))} ›</button></h3>${platSummary().slice(0, 5).map((p) => `<button class="h-row" data-page="plats"><div class="w-sym"><span class="plat-tag">${esc(p.name)}</span>${p.due ? ` <span class="due-badge">${esc(t('à vérifier'))}</span>` : ''}</div><div class="small pv">${p.value ? money(p.value, 0) : ''}</div></button>`).join('') || none('Indiquez la plateforme de vos positions, ou ouvrez cette page pour noter votre marche à suivre.')}</div>`]
       ], 'today', (x) => x[0]).map((x) => x[1]).join('')}
     </div>
-    <div class="h-sec">${esc(t('Actualité'))}</div>
-    <div id="newsBox">${newsHtml()}</div></div>`;
+    ${hsec('news', 'Actualité')}
+    <div id="newsBox"${secHide('news')}>${newsHtml()}</div></div>`;
 }
 // ---------- déplacer les bulles de l'accueil : souris = cliquer-glisser ; doigt = appui long puis glisser
 (() => {

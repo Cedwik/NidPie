@@ -336,6 +336,8 @@ const EN = {
   "ETH staké Kiln (Ledger Live, lcETH, en ETH)": "ETH staked with Kiln (Ledger Live, lcETH, in ETH)",
   "Copier l'adresse complète": "Copy the full address", "Adresse copiée": "Address copied", "Copiez l'adresse :": "Copy the address:",
   "Adresse déjà connue reprise automatiquement. Vous pouvez la remplacer.": "Known address filled in automatically. You can replace it.",
+  "Déplier": "Expand",
+  "Replier": "Collapse",
   "Lire": "Read", "Plateforme": "Platform", "Tout cocher": "Select all", "Cocher pour suivre": "Tick to track", "Suivre la sélection": "Track selection", "Suivre la sélection ({0})": "Track selection ({0})", "Préparation…": "Preparing…",
   "{0} ligne(s) suivie(s) : {1}": "{0} line(s) tracked: {1}", "Pas de cours trouvé pour {0} : utilisez « ＋ Relier une adresse » dans une position.": "No price found for {0}: use \"＋ Link an address\" in a position.", "Lecture…": "Reading…", "Suivre": "Track", "Suivie": "Tracked", "non suivable": "not trackable",
   "jeton sans cours connu": "token with no known price", "valeur connue": "known value", "{0} · {1} ligne(s)": "{0} · {1} line(s)",
