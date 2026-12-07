@@ -847,3 +847,5 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .senti-help p { margin: 0 0 8px; }
 .senti-stats { grid-template-columns: repeat(3, minmax(90px, 1fr)); margin-bottom: 0; }
 .senti-help { max-width: 760px; line-height: 1.55; }
+.w-copy { background: none; border: 0; padding: 4px 2px; color: inherit; font: inherit; cursor: pointer; text-align: left; border-radius: 6px; }
+.w-copy:hover { color: var(--accent); }

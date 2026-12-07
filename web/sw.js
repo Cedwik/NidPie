@@ -1,5 +1,5 @@
 // NidPie — service worker : met en cache l'interface pour un lancement instantané.
-const CACHE = 'vigie-v13';
+const CACHE = 'vigie-v14';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'i18n.js', 'theme-boot.js', 'vendor/lightweight-charts.standalone.production.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/mark.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

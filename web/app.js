@@ -1767,7 +1767,7 @@ const qtyTxt = (q) => fmt(q, Math.min(8, Math.max(2, (String(+q.toFixed(8)).spli
 function renderWallets() {
   $('#wList').innerHTML = posWallets.map((w, i) => `<li class="op w-item">
       <span class="op-d">${esc(CHAIN_NAME[w.chain] || w.chain)}${w.asset !== 'native' ? ' · ' + esc(w.asset) : ''}</span>
-      <span class="op-pl mono" title="${esc(w.address)}">${esc(shortAddr(w.address))}</span>
+      <button type="button" class="op-pl mono w-copy" data-wcopy="${i}" title="${esc(t('Copier l\'adresse complète'))} : ${esc(w.address)}">${esc(shortAddr(w.address))} ⧉</button>
       <span class="op-q ${w.error ? 'down' : ''}" title="${esc(w.error || '')}">${w.error ? '⚠ ' + esc(t('erreur de lecture')) : w.last != null ? qtyTxt(w.last) : '…'}</span>
       <span></span><button type="button" class="btn tiny" data-wdel="${i}" title="${esc(t('Retirer'))}">✕</button></li>`).join('');
   const has = posWallets.length > 0;
@@ -1782,17 +1782,46 @@ function renderWallets() {
     if (!posOps.length) { $('#posQty').readOnly = false; $('#posCalcHint').hidden = true; }
   }
 }
+// une adresse déjà connue pour ce réseau (dans cette position ou une autre), pour ne pas devoir la recopier
+const EVM_CHAINS = ['eth', 'bsc', 'polygon', 'arbitrum', 'base', 'optimism', 'avax'];
+function knownAddr(chain) {
+  const same = (c) => c === chain || (EVM_CHAINS.includes(c) && EVM_CHAINS.includes(chain));
+  const all = [...posWallets, ...S.positions.flatMap((p) => p.wallets || [])];
+  return all.find((w) => w.chain === chain)?.address || all.find((w) => same(w.chain))?.address || '';
+}
+let wAuto = '';
+function wPrefill() {
+  const cur = $('#wAddr').value.trim();
+  if (cur && cur !== wAuto) return;   // l'utilisateur a tapé autre chose : on n'y touche pas
+  wAuto = knownAddr($('#wChain').value);
+  $('#wAddr').value = wAuto;
+  $('#wHint').textContent = (wAuto ? t('Adresse déjà connue reprise automatiquement. Vous pouvez la remplacer.') + ' ' : '') + t(W_HINT[$('#wChain').value] || '');
+}
 async function wOpen(on) {
   $('#wForm').hidden = !on; $('#wAddBtn').hidden = on; $('#wErr').textContent = '';
   if (!on) return;
   if (!wAssets) { try { wAssets = await api('/wallets/assets'); } catch { wAssets = []; } }
   const [c, a] = wGuess($('#posSym').value);
-  $('#wChain').value = c; wFillAssets(c, a); $('#wAddr').value = ''; $('#wTaoKey').value = '';
-  $('#wAddr').focus();
+  $('#wChain').value = c; wFillAssets(c, a); $('#wAddr').value = ''; $('#wTaoKey').value = ''; wAuto = '';
+  // un jeton de ce réseau est déjà relié ici : on propose d'office le suivant
+  if (posWallets.some((w) => w.chain === c && w.asset === $('#wAsset').value)) {
+    const linked = (v) => posWallets.some((w) => w.chain === c && w.asset === v), base = tickBase($('#posSym').value || '');
+    const same = (wAssets || []).find((x) => x.chain === c && x.ticker === base && !linked(x.asset));   // ex. ETH staké Kiln pour une ligne ETH
+    const free = same ? { value: same.asset } : [...$('#wAsset').options].find((o) => !linked(o.value));
+    if (free) $('#wAsset').value = free.value;
+  }
+  wPrefill();
+  if (!$('#wAddr').value) $('#wAddr').focus(); else $('#wAsset').focus();
 }
 $('#wAddBtn').addEventListener('click', () => wOpen(true));
 $('#wCancel').addEventListener('click', () => wOpen(false));
-$('#wChain').addEventListener('change', (e) => wFillAssets(e.target.value));
+$('#wChain').addEventListener('change', (e) => { wFillAssets(e.target.value); wPrefill(); });
+$('#wList').addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-wcopy]'); if (!c) return;
+  const a = posWallets[+c.dataset.wcopy]?.address || '';
+  try { await navigator.clipboard.writeText(a); toast(t('Adresse copiée')); }
+  catch { window.prompt(t('Copiez l\'adresse :'), a); }
+});
 $('#wList').addEventListener('click', (e) => { const b = e.target.closest('[data-wdel]'); if (b) { posWallets.splice(+b.dataset.wdel, 1); renderWallets(); renderOps(); } });
 $('#wSave').addEventListener('click', async () => {
   const chain = $('#wChain').value, asset = $('#wAsset').value, address = $('#wAddr').value.trim();
