@@ -324,24 +324,42 @@ async fn tao_account(http: &reqwest::Client, address: &str, tao_key: &str) -> Re
     if tao_key.is_empty() {
         return Err("clé Taostats manquante".into());
     }
-    let url = format!("https://api.taostats.io/api/account/latest/v1?address={address}&network=finney");
+    // nouvelle API Taostats (l'ancienne /api/… est coupée depuis novembre 2026)
+    let url = format!("https://api.taostats.io/v1/accounts/{address}");
     let r = http.get(url).header("Authorization", tao_key).send().await.map_err(|e| e.without_url().to_string())?;
     if r.status() == 401 || r.status() == 403 {
         return Err("clé Taostats refusée".into());
+    }
+    if r.status() == 404 {
+        return Ok((0.0, 0.0, 0.0)); // adresse jamais utilisée
     }
     if !r.status().is_success() {
         return Err(format!("Taostats a répondu {}", r.status()));
     }
     let v: Value = r.json().await.map_err(|e| e.without_url().to_string())?;
-    let row = &v["data"][0];
-    if row.is_null() {
-        return Ok((0.0, 0.0, 0.0)); // adresse jamais utilisée
-    }
+    tao_parse(&v)
+}
+
+/// Lit la réponse Taostats, qu'elle arrive en `{data:{…}}`, `{data:[{…}]}` ou à plat. Montants en RAO (1 TAO = 10⁹ RAO).
+fn tao_parse(v: &Value) -> Result<(f64, f64, f64), String> {
+    let row = match &v["data"] {
+        Value::Array(a) => match a.first() {
+            Some(r) => r,
+            None => return Ok((0.0, 0.0, 0.0)),
+        },
+        Value::Object(_) => &v["data"],
+        _ => v,
+    };
     let num = |k: &str| row[k].as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| row[k].as_f64());
-    let total = num("balance_total").ok_or("réponse inattendue de Taostats")? / 1e9;
-    let free = num("balance_free").map(|x| x / 1e9).unwrap_or(f64::NAN);
-    let staked = num("balance_staked").map(|x| x / 1e9).unwrap_or(f64::NAN);
-    Ok((free, staked, total))
+    let free = num("balance_free").map(|x| x / 1e9);
+    let staked = num("balance_staked").map(|x| x / 1e9);
+    let total = match (num("balance_total"), free, staked) {
+        (Some(t), _, _) => t / 1e9,
+        (None, Some(f), Some(s)) => f + s,
+        (None, Some(f), None) => f,
+        _ => return Err("réponse inattendue de Taostats".into()),
+    };
+    Ok((free.unwrap_or(f64::NAN), staked.unwrap_or(f64::NAN), total))
 }
 
 /// Jetons SPL d'une adresse Solana : (mint, quantité, décimales). Avec `mint`, seulement ce jeton.
@@ -760,6 +778,11 @@ mod tests {
         assert_eq!(detect("So11111111111111111111111111111111111111112"), vec!["sol"]);
         assert_eq!(detect("5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"), vec!["tao"]);
         assert_eq!(detect("13UVJyLnbVp9RBZYFwFGyDvVd1y27Tt8tkntv6Q7JVPhFsTB"), vec!["dot"]);
+        let one = serde_json::json!({ "data": { "balance_free": "1500000000", "balance_staked": "2000000000", "balance_total": "3500000000" } });
+        assert_eq!(tao_parse(&one), Ok((1.5, 2.0, 3.5)));
+        let list = serde_json::json!({ "data": [{ "balance_free": "1000000000", "balance_staked": "1000000000" }] });
+        assert_eq!(tao_parse(&list), Ok((1.0, 1.0, 2.0)));
+        assert_eq!(tao_parse(&serde_json::json!({ "data": [] })), Ok((0.0, 0.0, 0.0)));
         assert!(!valid_address("near", "462A3AA773E6B6242DEC43CF0EF183892D56BE04D27CE514B41FA462F41B98C3"));
         assert_eq!(base64_std(b"{\"a\":1}"), "eyJhIjoxfQ==");
         assert_eq!(ticker("eth", "STETH"), "STETH");
