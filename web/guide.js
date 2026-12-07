@@ -49,7 +49,9 @@ window.NIDPIE_GUIDE = {
         <li><b>＋ Symbole</b> : ajoute une crypto, une action, un indice ou une devise.</li>
         <li><b>＋ Groupe</b> : crée des groupes (ex. « Cryptos », « Actions US »). Un clic sur le titre d'un groupe le replie.</li>
         <li><b>Glisser-déposer</b> : changez l'ordre des symboles ou déplacez-les d'un groupe à l'autre.</li>
-        <li><b>Clic droit</b> (ou appui long sur téléphone) sur un symbole : favori ★, drapeau de couleur, créer une alarme, retirer de la liste.</li>
+        <li><b>Clic droit</b> (ou bouton ⋯ sur téléphone) sur un symbole : favori ★, drapeau de couleur, créer une alarme, retirer de la liste.</li>
+        <li><b>Ranger</b> : à la souris, glissez la poignée ⋮ ; sur téléphone, <b>appui long</b> sur une ligne puis glissez-la.</li>
+        <li><b>Sur téléphone</b>, glissez le doigt vers la gauche ou la droite pour passer d'un onglet à l'autre (Liste, Alarmes, Portefeuille, Agenda).</li>
         <li>Les <b>favoris</b> apparaissent en haut du graphique, sur la vue d'ensemble et dans le widget Android.</li>
         <li>Le bouton de tri trie par variation du jour ; touchez-le de nouveau pour revenir à votre ordre.</li>
       </ul>` },
@@ -203,7 +205,9 @@ window.NIDPIE_GUIDE = {
         <li><b>＋ Symbol</b>: adds a crypto, stock, index or currency.</li>
         <li><b>＋ Group</b>: creates groups (e.g. "Crypto", "US stocks"). Clicking a group title folds it.</li>
         <li><b>Drag and drop</b>: change the order of symbols or move them between groups.</li>
-        <li><b>Right-click</b> (or long press on a phone) on a symbol: favorite ★, color flag, create an alert, remove from the list.</li>
+        <li><b>Right-click</b> (or the ⋯ button on a phone) on a symbol: favorite ★, color flag, create an alert, remove from the list.</li>
+        <li><b>Reorder</b>: with a mouse, drag the ⋮ handle; on a phone, <b>long press</b> a line then drag it.</li>
+        <li><b>On a phone</b>, swipe left or right to move between tabs (List, Alerts, Portfolio, Agenda).</li>
         <li><b>Favorites</b> appear at the top of the chart, on the overview and in the Android widget.</li>
         <li>The sort button sorts by daily change; tap it again to return to your order.</li>
       </ul>` },

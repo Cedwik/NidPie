@@ -859,3 +859,9 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .h-sec-n { background: var(--line); color: var(--text); border-radius: 999px; padding: 0 6px; font-size: 10px; letter-spacing: 0; }
 @media (prefers-reduced-motion: reduce) { .h-sec-btn i { transition: none; } }
 .h-sec-btn.closed { margin: 12px 0 0; }
+/* téléphone : pastille de version seulement quand il se passe quelque chose ; lignes de la liste sans sélection de texte (appui long = déplacer) */
+@media (max-width: 860px) {
+  .ver-badge.s-ok, .ver-badge.s-unknown, .ver-badge.s-dev { display: none; }
+  #watchList .w-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .w-handle { padding: 12px 6px; font-size: 15px; }
+}

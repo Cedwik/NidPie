@@ -727,22 +727,11 @@ $('#watchList').addEventListener('click', (e) => {
   if (li) { loadSymbol(li.dataset.sym); if (mobile()) setView('chart'); }
 });
 $('#watchList').addEventListener('contextmenu', (e) => {
+  if (dragW || press0) { e.preventDefault(); return; }   // appui long au doigt = déplacer, pas le menu
   const li = e.target.closest('[data-sym]'), gh = e.target.closest('.g-head');
   if (li) { e.preventDefault(); openItemMenu(li.dataset.sym, null, e.clientX, e.clientY); }
   else if (gh) { e.preventDefault(); openGroupMenu(gh.dataset.gid, null, e.clientX, e.clientY); }
 });
-// appui long sur téléphone = menu
-let pressT;
-$('#watchList').addEventListener('touchstart', (e) => {
-  const li = e.target.closest('[data-sym]'); if (!li || e.target.closest('.w-handle, button')) return;
-  const t = e.touches[0];
-  pressT = setTimeout(() => { navigator.vibrate?.(15); openItemMenu(li.dataset.sym, null, t.clientX, t.clientY); pressT = 'done'; }, 520);
-}, { passive: true });
-['touchend', 'touchmove', 'touchcancel'].forEach((ev) => $('#watchList').addEventListener(ev, (e) => {
-  if (pressT === 'done' && ev === 'touchend') e.preventDefault();
-  clearTimeout(pressT); pressT = null;
-}));
-
 function toggleFav(sym) {
   const w = S.watch.find((x) => x.symbol === sym); if (!w) return;
   w.fav = !w.fav; saveWatch(); renderWatch();
@@ -815,55 +804,81 @@ function openGroupMenu(gid, anchor, x, y) {
 }
 $('#addGroupBtn').addEventListener('click', () => newGroup());
 
-// ---------------------------------------------------------- glisser-déposer (souris et doigt)
+// ---------------------------------------------------------- glisser-déposer : poignée à la souris, appui long au doigt
 let dragW = null;
-$('#watchList').addEventListener('pointerdown', (e) => {
-  const h = e.target.closest('.w-handle'); if (!h) return;
-  const li = h.closest('.w-item'); e.preventDefault();
+function dragBegin(li, y) {
   const r = li.getBoundingClientRect();
   const ph = document.createElement('li'); ph.className = 'w-ph'; ph.style.height = r.height + 'px';
   li.after(ph);
   li.classList.add('dragging');
   Object.assign(li.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', zIndex: 50 });
-  dragW = { li, ph, dy: e.clientY - r.top, moved: false, sym: li.dataset.sym };
-  h.setPointerCapture(e.pointerId);
-  const panel = $('#watchPanel');
-  const move = (ev) => {
-    dragW.moved = true;
-    li.style.top = ev.clientY - dragW.dy + 'px';
-    // défilement automatique près des bords
-    const pr = panel.getBoundingClientRect();
-    if (ev.clientY < pr.top + 40) panel.scrollTop -= 8; else if (ev.clientY > pr.bottom - 40) panel.scrollTop += 8;
-    li.style.visibility = 'hidden';
-    const el = document.elementFromPoint(ev.clientX, ev.clientY);
-    li.style.visibility = '';
-    const t = el && el.closest('#watchList > li');
-    if (!t || t === ph || t === li) return;
-    if (t.classList.contains('g-head') || t.classList.contains('g-empty')) { t.after(ph); return; }
-    const tr = t.getBoundingClientRect();
-    if (ev.clientY < tr.top + tr.height / 2) t.before(ph); else t.after(ph);
-  };
-  const up = () => {
-    h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
-    if (dragW.moved) {
-      // nouvel ordre d'après le DOM
-      let group = ''; const order = [];
-      for (const el of $('#watchList').children) {
-        if (el.classList.contains('g-head')) group = el.dataset.gid;
-        else if (el === ph) order.push([dragW.sym, group]);
-        else if (el.classList.contains('w-item') && el !== li) order.push([el.dataset.sym, group]);
-      }
-      const bySym = new Map(S.watch.map((w) => [w.symbol, w]));
-      const seen = new Set(); const next = [];
-      for (const [s, g] of order) { const w = bySym.get(s); if (w) { w.group = g; next.push(w); seen.add(s); } }
-      for (const w of S.watch) if (!seen.has(w.symbol)) next.push(w);   // symboles des groupes repliés
-      S.watch = next; saveWatch();
+  dragW = { li, ph, dy: y - r.top, moved: false, sym: li.dataset.sym };
+}
+function dragMove(x, y) {
+  const { li, ph } = dragW; dragW.moved = true;
+  li.style.top = y - dragW.dy + 'px';
+  // défilement automatique près des bords (liste ou page, selon ce qui défile)
+  const panel = $('#watchPanel'), scroller = panel.scrollHeight > panel.clientHeight + 4 ? panel : document.scrollingElement;
+  const pr = scroller === panel ? panel.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+  if (y < pr.top + 60) scroller.scrollTop -= 10; else if (y > pr.bottom - 90) scroller.scrollTop += 10;
+  li.style.visibility = 'hidden';
+  const el = document.elementFromPoint(x, y);
+  li.style.visibility = '';
+  const t = el && el.closest('#watchList > li');
+  if (!t || t === ph || t === li) return;
+  if (t.classList.contains('g-head') || t.classList.contains('g-empty')) { t.after(ph); return; }
+  const tr = t.getBoundingClientRect();
+  if (y < tr.top + tr.height / 2) t.before(ph); else t.after(ph);
+}
+function dragEnd() {
+  if (!dragW) return;
+  const { li, ph } = dragW;
+  if (dragW.moved) {
+    // nouvel ordre d'après le DOM
+    let group = ''; const order = [];
+    for (const el of $('#watchList').children) {
+      if (el.classList.contains('g-head')) group = el.dataset.gid;
+      else if (el === ph) order.push([dragW.sym, group]);
+      else if (el.classList.contains('w-item') && el !== li) order.push([el.dataset.sym, group]);
     }
-    renderWatch();
-    setTimeout(() => (dragW = null), 0);
-  };
+    const bySym = new Map(S.watch.map((w) => [w.symbol, w]));
+    const seen = new Set(); const next = [];
+    for (const [s, g] of order) { const w = bySym.get(s); if (w) { w.group = g; next.push(w); seen.add(s); } }
+    for (const w of S.watch) if (!seen.has(w.symbol)) next.push(w);   // symboles des groupes repliés
+    S.watch = next; saveWatch();
+  }
+  renderWatch();
+  setTimeout(() => (dragW = null), 0);
+}
+// souris (et stylet) : par la poignée ⋮
+$('#watchList').addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;
+  const h = e.target.closest('.w-handle'); if (!h) return;
+  e.preventDefault();
+  dragBegin(h.closest('.w-item'), e.clientY);
+  h.setPointerCapture(e.pointerId);
+  const move = (ev) => dragMove(ev.clientX, ev.clientY);
+  const up = () => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); dragEnd(); };
   h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
 });
+// doigt : appui long sur une ligne (ou tout de suite sur la poignée) puis glisser ; le menu reste sur « ⋯ »
+let pressT = null, press0 = null;
+$('#watchList').addEventListener('touchstart', (e) => {
+  const li = e.target.closest('.w-item'); if (!li || $('#watchList').classList.contains('sorted')) return;
+  if (e.target.closest('button') && !e.target.closest('.w-handle')) return;
+  const t = e.touches[0]; press0 = { x: t.clientX, y: t.clientY, li };
+  const go = () => { pressT = null; navigator.vibrate?.(15); dragBegin(li, press0.y); };
+  if (e.target.closest('.w-handle')) go(); else pressT = setTimeout(go, 380);
+}, { passive: true });
+$('#watchList').addEventListener('touchmove', (e) => {
+  const t = e.touches[0];
+  if (dragW) { e.preventDefault(); dragMove(t.clientX, t.clientY); return; }
+  if (pressT && press0 && Math.hypot(t.clientX - press0.x, t.clientY - press0.y) > 8) { clearTimeout(pressT); pressT = null; }   // c'est un défilement
+}, { passive: false });
+['touchend', 'touchcancel'].forEach((ev) => $('#watchList').addEventListener(ev, (e) => {
+  clearTimeout(pressT); pressT = null; setTimeout(() => (press0 = null), 50);
+  if (dragW) { if (ev === 'touchend') e.preventDefault(); dragEnd(); }
+}));
 
 async function refreshQuotes() {
   if (document.hidden) return;
@@ -1102,6 +1117,34 @@ function setView(v) {
   saveRoute();
 }
 $('#bottomNav').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+// téléphone : glisser le doigt à gauche ou à droite pour passer d'un onglet à l'autre (pas sur le graphique ni sur ce qui défile de côté)
+const SWIPE_VIEWS = ['chart', 'watch', 'alarms', 'port', 'agenda'];
+let sw0 = null;
+function scrollsSideways(el) {
+  for (; el && el !== document.body; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
+  }
+  return false;
+}
+document.addEventListener('touchstart', (e) => {
+  sw0 = null;
+  if (!mobile() || e.touches.length !== 1 || !$('#home').hidden || document.querySelector('dialog[open], .ctx')) return;
+  const tg = e.target;
+  if (tg.closest('#chartWrap, input, textarea, select, #bottomNav, .w-handle') || scrollsSideways(tg)) return;
+  const cur = $('#bottomNav button.active')?.dataset.view;
+  if (!SWIPE_VIEWS.includes(cur)) return;
+  const t = e.touches[0]; sw0 = { x: t.clientX, y: t.clientY, at: Date.now(), cur };
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (!sw0 || dragW) { sw0 = null; return; }
+  const t = e.changedTouches[0], dx = t.clientX - sw0.x, dy = t.clientY - sw0.y;
+  const ok = Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && Date.now() - sw0.at < 700;
+  if (ok) {
+    const i = SWIPE_VIEWS.indexOf(sw0.cur) + (dx < 0 ? 1 : -1);
+    if (i >= 0 && i < SWIPE_VIEWS.length) setView(SWIPE_VIEWS[i]);
+  }
+  sw0 = null;
+}, { passive: true });
 
 // ============================================================ réglages / Telegram
 const settingsDlg = $('#settingsDlg');
