@@ -248,8 +248,8 @@
     <div class="dlg-title">Nouveau portefeuille virtuel</div>
     <label>Nom<input id="vnName" maxlength="40" placeholder="ex : Entraînement, Idées crypto…"></label>
     <div class="vn-types">
-      <label class="vn-type"><input type="radio" name="vnType" value="cash" checked><span><b>Argent fictif</b><small>Une somme de départ ; on ne peut pas dépenser plus.</small></span></label>
-      <label class="vn-type"><input type="radio" name="vnType" value="idea"><span><b>Idées, sans limite</b><small>Pour noter « si j'avais acheté… » sans compter l'argent.</small></span></label>
+      <label class="vn-type"><input type="radio" name="vnType" value="cash" checked><span class="vn-ic" aria-hidden="true">€</span><b>Argent fictif</b><small>Une somme de départ, à ne pas dépasser.</small></label>
+      <label class="vn-type"><input type="radio" name="vnType" value="idea"><span class="vn-ic" aria-hidden="true">✦</span><b>Idées</b><small>« Si j'avais acheté… », sans limite d'argent.</small></label>
     </div>
     <label id="vnCashRow">Somme de départ (€)<input id="vnCash" inputmode="decimal" value="10000"></label>
     <div class="row end"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Créer</button></div>
