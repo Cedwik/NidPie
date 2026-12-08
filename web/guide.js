@@ -19,7 +19,8 @@ window.NIDPIE_GUIDE = {
     { id: 'home', icon: '🏠', title: "Vue d'ensemble", body: `
       <ul>
         <li><b>Favoris</b> : vos symboles favoris avec leur prix, leur variation du jour et une mini-courbe sur 30 jours. Touchez une bulle pour ouvrir son graphique.</li>
-        <li><b>Aujourd'hui</b> : plus fortes hausses et baisses, portefeuille, alarmes actives, agenda, mes plateformes. « Détails › » ouvre une page complète.</li>
+        <li><b>Aujourd'hui</b> : Marché, Sentiment, portefeuille, portefeuilles virtuels, alarmes actives, agenda, mes plateformes. « Détails › » ouvre une page complète.</li>
+        <li><b>Marché</b> : onglets Hausses et Baisses ; pour chacun, choisissez la source : vos <b>Suivis</b>, tout le marché <b>Crypto</b>, les <b>Actions</b> américaines, ou <b>Tout</b>. Le ＋ ajoute un actif à votre liste.</li>
         <li><b>Actualité</b> : un résumé des nouvelles du jour venant de sources fiables (banques centrales, presse économique). Un sujet repris par plusieurs sources passe devant.</li>
       </ul>
       <h4>Ranger les bulles</h4>
@@ -183,7 +184,8 @@ window.NIDPIE_GUIDE = {
     { id: 'home', icon: '🏠', title: 'Overview', body: `
       <ul>
         <li><b>Favorites</b>: your favorite symbols with price, daily change and a 30-day mini chart. Tap a card to open its chart.</li>
-        <li><b>Today</b>: top gainers and losers, portfolio, active alerts, calendar, my platforms. "Details ›" opens a full page.</li>
+        <li><b>Today</b>: Market, Sentiment, portfolio, virtual portfolios, active alerts, calendar, my platforms. "Details ›" opens a full page.</li>
+        <li><b>Market</b>: Gainers and Losers tabs; for each, pick the source: your <b>Watched</b> assets, the whole <b>Crypto</b> market, US <b>Stocks</b>, or <b>All</b>. ＋ adds an asset to your list.</li>
         <li><b>News</b>: a summary of the day's news from reliable sources (central banks, business press). A story covered by several sources comes first.</li>
       </ul>
       <h4>Arranging the cards</h4>
