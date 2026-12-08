@@ -908,6 +908,19 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .v-table .hd-th > span:first-child { text-align: left !important; justify-self: start; }
 
 /* sélecteur Suivis / Crypto / Actions dans les bulles hausses et baisses */
+.mkt-tabs { display: flex; gap: 6px; margin: 0 12px 8px; }
+.mkt-tabs button { flex: 1; min-height: 32px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: grid; place-items: center; line-height: 1; }
+.mkt-tabs button:hover { color: var(--text); }
+.mkt-tabs button.active.up { color: var(--up); border-color: color-mix(in srgb, var(--up) 55%, transparent); background: color-mix(in srgb, var(--up) 10%, transparent); }
+.mkt-tabs button.active.down { color: var(--down); border-color: color-mix(in srgb, var(--down) 55%, transparent); background: color-mix(in srgb, var(--down) 10%, transparent); }
+.mov-row { cursor: pointer; }
+.mov-row > div:last-child { display: flex; align-items: center; gap: 6px; }
+.mov-add, .mov-in { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; flex: none; line-height: 1; }
+.mov-add { border: 1px solid var(--line); background: none; color: var(--dim); cursor: pointer; font-size: 14px; }
+.mov-add:hover { color: var(--accent); border-color: var(--accent); }
+.mov-in { color: var(--up); font-size: 13px; }
+.mov-full { padding: 4px 0; }
+.mov-full .mov-row { padding: 10px 14px; }
 .mov-seg { display: flex; gap: 2px; margin: 0 12px 4px; padding: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .mov-seg button { flex: 1; min-height: 28px; border: 0; border-radius: 6px; background: none; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; display: grid; place-items: center; line-height: 1; }
 .mov-seg button:hover { color: var(--text); }

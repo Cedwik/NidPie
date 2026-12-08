@@ -2436,25 +2436,55 @@ function sparkSvg(vals) {
 function homeFavs() { const f = S.watch.filter((w) => w.fav); return byOrder(f.length ? f : S.watch, 'fav', (w) => w.symbol).slice(0, 8); }
 // ordre des bulles de l'accueil choisi par l'utilisateur (gardé sur cet appareil) ; les nouvelles arrivent à la fin
 function byOrder(list, zone, key) {
-  const ord = store.get('home_order_' + zone, []);
+  let ord = store.get('home_order_' + zone, []);
+  if (ord.includes('market:up') || ord.includes('market:down')) {   // anciennes bulles hausses/baisses → bulle Marché
+    ord = ord.map((k) => (k === 'market:up' ? 'market' : k)).filter((k) => k !== 'market:down' && k !== 'market:up');
+    store.set('home_order_' + zone, ord);
+  }
   const pos = (x) => { const i = ord.indexOf(key(x)); return i < 0 ? 1e6 : i; };
   return list.map((x, i) => [x, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map((a) => a[0]);
 }
 S.homePage = null;
-// ---------- plus fortes hausses et baisses : mes suivis, ou tout le marché (cryptos Binance, actions Yahoo)
+// ---------- bulle « Marché » : hausses / baisses, chaque onglet avec sa source (Suivis, Crypto, Actions, Tout)
 S.movers = null;
-const movSrc = () => store.get('mov_src', 'watch');
+const mktDir = () => store.get('mkt_dir', 'up');
+const movSrc = (dir = mktDir()) => store.get('mov_src_' + dir, 'watch');
 async function loadMovers() { try { S.movers = await api('/movers'); } catch {} if (!$('#home').hidden && !S.homeDrag) renderHome(); }
-function movSeg() {
-  const cur = movSrc();
-  return `<div class="mov-seg" role="tablist">${[['watch', 'Suivis'], ['crypto', 'Crypto'], ['stocks', 'Actions']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? 'active' : ''}" data-hact="mov-src" data-v="${k}">${esc(t(l))}</button>`).join('')}</div>`;
+const MOV_SRC = [['watch', 'Suivis'], ['crypto', 'Crypto'], ['stocks', 'Actions'], ['all', 'Tout']];
+function movSeg(dir) {
+  const cur = movSrc(dir);
+  return `<div class="mov-seg" role="tablist">${MOV_SRC.map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? 'active' : ''}" data-hact="mov-src" data-v="${dir}:${k}">${esc(t(l))}</button>`).join('')}</div>`;
 }
-function movRows(dir) {
-  const src = movSrc(), list = S.movers?.[src]?.[dir];
-  if (!S.movers) return `<div class="h-empty">${esc(t('Chargement…'))}</div>`;
-  if (!list) return `<div class="h-empty">${esc(t(src === 'stocks' ? 'Classement des actions indisponible pour le moment.' : 'Classement indisponible pour le moment.'))}</div>`;
-  if (!list.length) return `<div class="h-empty">${esc(t(dir === 'up' ? 'Aucune hausse pour le moment.' : 'Aucune baisse pour le moment.'))}</div>`;
-  return list.slice(0, 4).map((m) => `<button class="h-row" data-sym="${esc(m.symbol)}" title="${esc(m.name)}"><div class="w-sym">${logoHtml(m.symbol, 'sm')} ${esc(shortSym(m.symbol))}</div><div>${fmtShort(m.price)} &nbsp;<b class="${m.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(m.change_pct)}</b></div></button>`).join('');
+// liste classée pour une direction et une source ; null = pas encore chargé, false = indisponible
+function movList(dir, src) {
+  if (src === 'watch') {
+    const q = S.watch.filter((w) => S.quotes[w.symbol]).map((w) => ({ symbol: w.symbol, name: w.name, price: S.quotes[w.symbol].price, change_pct: S.quotes[w.symbol].change_pct, currency: S.quotes[w.symbol].currency }));
+    return q.filter((m) => (dir === 'up' ? m.change_pct > 0 : m.change_pct < 0)).sort((a, b) => (dir === 'up' ? b.change_pct - a.change_pct : a.change_pct - b.change_pct));
+  }
+  if (!S.movers) return null;
+  const pick = (k) => S.movers[k]?.[dir];
+  if (src !== 'all') return pick(src) || false;
+  const a = [...(pick('crypto') || []), ...(pick('stocks') || [])];
+  if (!pick('crypto') && !pick('stocks')) return false;
+  return a.sort((x, y) => (dir === 'up' ? y.change_pct - x.change_pct : x.change_pct - y.change_pct));
+}
+const inWatch = (sym) => S.watch.some((w) => w.symbol === sym);
+function movRowsHtml(list, n, plus) {
+  return list.slice(0, n).map((m) => `<div class="h-row mov-row" data-sym="${esc(m.symbol)}" role="button" tabindex="0" title="${esc(m.name)}"><div class="w-sym">${logoHtml(m.symbol, 'sm')} ${esc(shortSym(m.symbol))}</div><div>${fmtShort(m.price)} &nbsp;<b class="${m.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(m.change_pct)}</b>${plus ? (inWatch(m.symbol) ? `<span class="mov-in" title="${esc(t('Déjà dans votre liste'))}">✓</span>` : `<button type="button" class="mov-add" data-hact="mov-add" data-v="${esc(m.symbol)}" data-n="${esc(m.name)}" title="${esc(t('Ajouter à ma liste'))}" aria-label="${esc(t('Ajouter à ma liste'))}">＋</button>`) : ''}</div></div>`).join('');
+}
+function marketBox() {
+  const dir = mktDir(), src = movSrc(dir), list = movList(dir, src);
+  const tabs = `<div class="mkt-tabs">${[['up', 'Hausses'], ['down', 'Baisses']].map(([k, l]) => `<button type="button" class="${k === dir ? 'active ' + (k === 'up' ? 'up' : 'down') : ''}" data-hact="mkt-dir" data-v="${k}">${k === 'up' ? '▲' : '▼'} ${esc(t(l))}</button>`).join('')}</div>`;
+  let body;
+  if (list === null) body = `<div class="h-empty">${esc(t('Chargement…'))}</div>`;
+  else if (list === false) body = `<div class="h-empty">${esc(t('Classement indisponible pour le moment.'))}</div>`;
+  else body = movRowsHtml(list, 4, src !== 'watch') || `<div class="h-empty">${esc(t(dir === 'up' ? 'Aucune hausse pour le moment.' : 'Aucune baisse pour le moment.'))}</div>`;
+  return tabs + movSeg(dir) + body;
+}
+async function addToWatchFrom(sym, name) {
+  if (inWatch(sym)) return;
+  S.watch.push({ symbol: sym, name: name || shortSym(sym), group: '', flag: '', fav: false }); saveWatch(); renderWatch();
+  toast(t('{0} ajouté à votre liste', shortSym(sym))); refreshQuotes(); renderHome();
 }
 
 // ---------- portefeuilles virtuels : argent fictif pour s'entraîner, ou idées « si j'avais acheté »
@@ -2701,9 +2731,6 @@ function renderHome() {
       <div class="w-name">${esc(w.name)} · ${esc(t('30 jours'))}</div></button>`;
   }).join('');
   const row = (w) => `<button class="h-row" data-sym="${esc(w.symbol)}"><div class="w-sym">${logoHtml(w.symbol, 'sm')} ${esc(shortSym(w.symbol))}</div><div>${S.quotes[w.symbol] ? fmtShort(S.quotes[w.symbol].price) : ''} &nbsp;<b>${pc(S.quotes[w.symbol])}</b></div></button>`;
-  const quoted = S.watch.filter((w) => S.quotes[w.symbol]).sort((a, b) => S.quotes[b.symbol].change_pct - S.quotes[a.symbol].change_pct);
-  const ups = quoted.filter((w) => S.quotes[w.symbol].change_pct > 0).slice(0, 4);
-  const downs = quoted.filter((w) => S.quotes[w.symbol].change_pct < 0).reverse().slice(0, 4);
   let total = 0, n = 0;
   for (const p of S.positions) { const q = S.quotes[p.symbol]; const v = q ? toEur(p.qty * q.price, q.currency) : null; if (v != null) { total += v; n++; } }
   const act = S.alarms.filter((a) => a.active);
@@ -2719,8 +2746,7 @@ function renderHome() {
     <div class="h-grid" data-zone="today"${secHide('today')}>${byOrder([
         ['virt', `<div class="h-box" data-page="virt" data-hkey="virt"><h3>${esc(t('Portefeuilles virtuels'))}<button data-page="virt">${esc(t('Détails'))} ›</button></h3>${virtBox()}</div>`],
         ['senti', `<div class="h-box" data-page="senti" data-hkey="senti"><h3>${esc(t('Sentiment'))}<button data-page="senti">${esc(t('Détails'))} ›</button></h3>${sentiBox()}</div>`],
-        ['market:up', `<div class="h-box" data-page="market:up" data-hkey="market:up"><h3>${esc(t('Plus fortes hausses'))}<button data-page="market:up">${esc(t('Détails'))} ›</button></h3>${movSeg()}${movSrc() === 'watch' ? ups.map(row).join('') || none('Aucune hausse pour le moment.') : movRows('up')}</div>`],
-        ['market:down', `<div class="h-box" data-page="market:down" data-hkey="market:down"><h3>${esc(t('Plus fortes baisses'))}<button data-page="market:down">${esc(t('Détails'))} ›</button></h3>${movSeg()}${movSrc() === 'watch' ? downs.map(row).join('') || none('Aucune baisse pour le moment.') : movRows('down')}</div>`],
+        ['market', `<div class="h-box mkt-box" data-page="market:${mktDir()}" data-hkey="market"><h3>${esc(t('Marché'))}<button data-page="market:${mktDir()}">${esc(t('Détails'))} ›</button></h3>${marketBox()}</div>`],
         ['port', `<div class="h-box" data-page="port" data-hkey="port"><h3>${esc(t('Portefeuille'))}<button data-page="port">${esc(t('Détails'))} ›</button></h3>${n ? `<div class="h-big">${PV(money(total, 2))}</div>${portDay().n ? `<div class="h-sub ${portDay().eur >= 0 ? 'up' : 'down'}">${PV((portDay().eur >= 0 ? '+' : '') + money(portDay().eur, 2))} ${esc(t("aujourd'hui"))}</div>` : ''}` : none('Aucune position.')}</div>`],
         ['alarms', `<div class="h-box" data-page="alarms" data-hkey="alarms"><h3>${esc(t('Alarmes actives'))} (${act.length})<button data-page="alarms">${esc(t('Détails'))} ›</button></h3>${act.slice(0, 5).map((a) => `<button class="h-row" data-sym="${esc(a.symbol)}"><div class="w-sym">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))}</div><div class="small">${alarmCond(a)}</div></button>`).join('') || none('Aucune alarme.')}</div>`],
         ['agenda', `<div class="h-box" data-page="agenda" data-hkey="agenda"><h3>${esc(t('Agenda'))}<button data-page="agenda">${esc(t('Détails'))} ›</button></h3>${ev.map((e) => `<button class="h-row" data-sym="${esc(e.sym)}"><div class="w-sym">${logoHtml(e.sym, 'sm')} ${esc(shortSym(e.sym))} <span class="dim small">${esc(e.txt)}</span></div><div class="small">${new Date(e.t * 1000).toLocaleDateString(LOC, { day: 'numeric', month: 'short' })}</div></button>`).join('') || none('Aucun évènement à venir pour les actions de votre liste.')}</div>`],
@@ -2841,6 +2867,15 @@ function renderDetail() {
   const none = (txt) => `<div class="h-empty">${esc(t(txt))}</div>`;
   const wrap = (html) => { $('#home').innerHTML = `<div class="h-wrap hd">${html}</div>`; };
 
+  if (p === 'market' && S.marketFilter !== 'all' && movSrc(S.marketFilter) !== 'watch') {
+    const dir = S.marketFilter, src = movSrc(dir), list = movList(dir, src);
+    const seg = `<div class="seg small-seg">${[['up', 'Hausses'], ['down', 'Baisses']].map(([k, l]) => `<button data-hact="mf" data-v="${k}" class="${dir === k ? 'active' : ''}">${esc(t(l))}</button>`).join('')}</div>`;
+    const lbl = { crypto: 'Cryptos : toutes les paires USDT assez échangées sur Binance, variation sur 24 h', stocks: 'Actions : la bourse américaine, variation sur la séance', all: 'Cryptos et actions ensemble' }[src];
+    wrap(detailHead(t(dir === 'up' ? 'Plus fortes hausses du marché' : 'Plus fortes baisses du marché'), esc(t(lbl)), seg) + movSeg(dir) + `
+      <div class="h-box mov-full">${list === null ? none('Chargement…') : list === false ? none('Classement indisponible pour le moment.') : movRowsHtml(list, 20, true) || none('Aucun symbole dans cette catégorie.')}</div>
+      <p class="small dim">${esc(t('＋ ajoute l\'actif à votre liste de suivi. Un appui sur une ligne ouvre son graphique.'))}</p>`);
+    return;
+  }
   if (p === 'market') {
     const all = S.watch.filter((w) => S.quotes[w.symbol]).sort((a, b) => S.quotes[b.symbol].change_pct - S.quotes[a.symbol].change_pct);
     const up = all.filter((w) => S.quotes[w.symbol].change_pct > 0), down = all.filter((w) => S.quotes[w.symbol].change_pct < 0);
@@ -3154,7 +3189,9 @@ document.addEventListener('drop', (e) => {
 
 async function detailAction(a, v) {
   if (a.startsWith('v-')) return virtAction(a, v);
-  if (a === 'mov-src') { store.set('mov_src', v); if (v !== 'watch' && !S.movers) loadMovers(); return renderHome(); }
+  if (a === 'mov-src') { const [d, k] = v.split(':'); store.set('mov_src_' + d, k); if (k !== 'watch' && !S.movers) loadMovers(); return renderHome(); }
+  if (a === 'mkt-dir') { store.set('mkt_dir', v); return renderHome(); }
+  if (a === 'mov-add') { const b = document.querySelector(`[data-hact="mov-add"][data-v="${CSS.escape(v)}"]`); return addToWatchFrom(v, b?.dataset.n); }
   if (a === 'back') return openDetail(null);
   if (a === 'chart') { showHome(false); return mobile() ? setView('chart') : null; }
   if (a === 'mf') { S.marketFilter = v; saveRoute(); return renderHome(); }
