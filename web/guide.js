@@ -34,7 +34,7 @@ window.NIDPIE_GUIDE = {
         <li><b>Changer de symbole</b> : touchez le nom en haut (ou tapez <kbd>/</kbd> ou <kbd>Ctrl</kbd>+<kbd>K</kbd>) et cherchez : « bitcoin », « NVDA », « apple », « S&amp;P 500 »…</li>
         <li><b>Unités de temps</b> : de 1 minute (1m) à 3 mois (3M). Faites défiler le graphique vers la gauche : l'historique plus ancien se charge tout seul.</li>
         <li><b>⇄ Comparer</b> : superpose un deuxième symbole en pourcentage, pour voir lequel évolue le mieux sur la même période.</li>
-        <li><b>ƒx Indicateurs</b> : moyennes mobiles (SMA ou EMA, trois au choix), bandes de Bollinger, volume, et dans un panneau séparé RSI et MACD. Chaque réglage (période, couleur) se modifie, et « Réinitialiser » revient aux valeurs de départ.</li>
+        <li><b>ƒx Indicateurs</b> : sur le graphique : moyennes mobiles (SMA ou EMA, trois au choix), bandes de Bollinger, volume, VWAP, canaux de Keltner et de Donchian, Ichimoku, SAR parabolique, Supertrend ; dans un panneau séparé : RSI, MACD, Stochastique, ADX, ATR, CCI, Williams %R, MFI, OBV. Chaque réglage (période, couleur) se modifie, et « Réinitialiser » revient aux valeurs de départ.</li>
         <li><b>⊞ Disposition</b> (ordinateur) : un, deux, trois ou quatre graphiques à la fois.</li>
         <li><b>📝 Notes</b> : vos notes sur le symbole affiché, enregistrées automatiquement. Les liens écrits dedans sont listés en dessous, cliquables.</li>
       </ul>
@@ -199,7 +199,7 @@ window.NIDPIE_GUIDE = {
         <li><b>Change symbol</b>: tap the name at the top (or press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd>) and search: "bitcoin", "NVDA", "apple", "S&amp;P 500"…</li>
         <li><b>Timeframes</b>: from 1 minute (1m) to 3 months (3M). Scroll the chart to the left: older history loads by itself.</li>
         <li><b>⇄ Compare</b>: overlays a second symbol in percent, to see which one does better over the same period.</li>
-        <li><b>ƒx Indicators</b>: moving averages (SMA or EMA, three of them), Bollinger bands, volume, and in a separate pane RSI and MACD. Every setting (period, color) can be changed; "Reset" restores the defaults.</li>
+        <li><b>ƒx Indicators</b>: on the chart: moving averages (SMA or EMA, three of them), Bollinger bands, volume, VWAP, Keltner and Donchian channels, Ichimoku, parabolic SAR, Supertrend; in a separate pane: RSI, MACD, Stochastic, ADX, ATR, CCI, Williams %R, MFI, OBV. Every setting (period, color) can be changed; "Reset" restores the defaults.</li>
         <li><b>⊞ Layout</b> (computer): one, two, three or four charts at once.</li>
         <li><b>📝 Notes</b>: your notes on the displayed symbol, saved automatically. Links written in them are listed below, clickable.</li>
       </ul>
