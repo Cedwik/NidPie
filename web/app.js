@@ -1381,6 +1381,21 @@ const IND_DEFAULT = {
   rsi: { on: false, p: 14 },
   macd: { on: false, f: 12, s: 26, sig: 9 },
   vol: { on: true },
+  // superposés
+  vwap: { on: false },
+  kc: { on: false, p: 20, k: 2 },
+  dc: { on: false, p: 20 },
+  ichi: { on: false, t: 9, k: 26, b: 52 },
+  psar: { on: false, step: 0.02, max: 0.2 },
+  st: { on: false, p: 10, k: 3 },
+  // panneaux séparés
+  stoch: { on: false, p: 14, s: 3 },
+  atr: { on: false, p: 14 },
+  adx: { on: false, p: 14 },
+  cci: { on: false, p: 20 },
+  wr: { on: false, p: 14 },
+  mfi: { on: false, p: 14 },
+  obv: { on: false },
 };
 let IND = Object.assign(JSON.parse(JSON.stringify(IND_DEFAULT)), store.get('ind', {}));
 let indSeries = [];
@@ -1420,6 +1435,83 @@ function macdCalc() {
   if (first >= 0) emaArr(macd.slice(first), IND.macd.sig).forEach((v, i) => (sig[first + i] = v));
   return { macd, sig };
 }
+// ---------- autres indicateurs (calculés sur les bougies chargées)
+const highs = () => S.bars.map((b) => b.high), lows = () => S.bars.map((b) => b.low), vols = () => S.bars.map((b) => b.volume || 0);
+function rollMax(v, p) { return v.map((_, i) => (i < p - 1 ? NaN : Math.max(...v.slice(i - p + 1, i + 1)))); }
+function rollMin(v, p) { return v.map((_, i) => (i < p - 1 ? NaN : Math.min(...v.slice(i - p + 1, i + 1)))); }
+function trArr() { const b = S.bars; return b.map((x, i) => (i ? Math.max(x.high - x.low, Math.abs(x.high - b[i - 1].close), Math.abs(x.low - b[i - 1].close)) : x.high - x.low)); }
+function wilder(v, p) {   // moyenne lissée de Wilder (ATR, ADX)
+  const o = new Array(v.length).fill(NaN); let s = 0;
+  for (let i = 0; i < v.length; i++) { if (i < p) { s += v[i]; if (i === p - 1) o[i] = s / p; } else o[i] = (o[i - 1] * (p - 1) + v[i]) / p; }
+  return o;
+}
+const atrArr = (p) => wilder(trArr(), p);
+function vwapArr() {   // remis à zéro chaque jour en intrajournalier, cumulé sur tout l'historique sinon
+  const b = S.bars, step = b.length > 1 ? b[1].time - b[0].time : 86400, daily = step < 86400;
+  let pv = 0, vv = 0, day = null;
+  return b.map((x) => { const d = Math.floor(x.time / 86400); if (daily && d !== day) { pv = 0; vv = 0; day = d; } const v = x.volume || 0; pv += ((x.high + x.low + x.close) / 3) * v; vv += v; return vv ? pv / vv : NaN; });
+}
+function kcBands() { const mid = emaArr(closes(), IND.kc.p), a = atrArr(10); return { mid, up: mid.map((m, i) => m + IND.kc.k * a[i]), lo: mid.map((m, i) => m - IND.kc.k * a[i]) }; }
+function dcBands() { const up = rollMax(highs(), IND.dc.p), lo = rollMin(lows(), IND.dc.p); return { up, lo, mid: up.map((u, i) => (u + lo[i]) / 2) }; }
+function futureTimes(n) { const b = S.bars, st = b.length > 1 ? b[b.length - 1].time - b[b.length - 2].time : 86400; return Array.from({ length: n }, (_, i) => b[b.length - 1].time + st * (i + 1)); }
+function ichiCalc() {
+  const h = highs(), l = lows(), mid = (p) => rollMax(h, p).map((x, i) => (x + rollMin(l, p)[i]) / 2);
+  const ten = mid(IND.ichi.t), kij = mid(IND.ichi.k), sb = mid(IND.ichi.b), sh = IND.ichi.k;
+  const times = [...S.bars.map((b) => b.time), ...futureTimes(sh)];
+  const shift = (v) => { const o = []; v.forEach((x, i) => { if (!isNaN(x) && times[i + sh] !== undefined) o.push({ time: times[i + sh], value: x }); }); return o; };
+  return { ten: toLine(ten), kij: toLine(kij), a: shift(ten.map((x, i) => (x + kij[i]) / 2)), b: shift(sb) };
+}
+function psarArr() {
+  const b = S.bars, o = new Array(b.length).fill(NaN); if (b.length < 3) return o;
+  let up = b[1].close >= b[0].close, af = IND.psar.step, ep = up ? b[0].high : b[0].low, sar = up ? b[0].low : b[0].high;
+  for (let i = 1; i < b.length; i++) {
+    sar = sar + af * (ep - sar);
+    if (up) { sar = Math.min(sar, b[i - 1].low, b[Math.max(0, i - 2)].low); if (b[i].low < sar) { up = false; sar = ep; ep = b[i].low; af = IND.psar.step; } else if (b[i].high > ep) { ep = b[i].high; af = Math.min(af + IND.psar.step, IND.psar.max); } }
+    else { sar = Math.max(sar, b[i - 1].high, b[Math.max(0, i - 2)].high); if (b[i].high > sar) { up = true; sar = ep; ep = b[i].high; af = IND.psar.step; } else if (b[i].low < ep) { ep = b[i].low; af = Math.min(af + IND.psar.step, IND.psar.max); } }
+    o[i] = sar;
+  }
+  return o;
+}
+function supertrend() {   // ligne verte sous le cours en tendance haussière, rouge au-dessus en baissière
+  const b = S.bars, a = atrArr(IND.st.p), out = []; let fu = NaN, fl = NaN, dir = 1;
+  for (let i = 0; i < b.length; i++) {
+    if (isNaN(a[i])) continue;
+    const m = (b[i].high + b[i].low) / 2, bu = m + IND.st.k * a[i], bl = m - IND.st.k * a[i], pc = i ? b[i - 1].close : b[i].close;
+    fu = isNaN(fu) || bu < fu || pc > fu ? bu : fu; fl = isNaN(fl) || bl > fl || pc < fl ? bl : fl;
+    if (dir === 1 && b[i].close < fl) dir = -1; else if (dir === -1 && b[i].close > fu) dir = 1;
+    out.push({ time: b[i].time, value: dir === 1 ? fl : fu, color: dir === 1 ? T.up : T.down });
+  }
+  return out;
+}
+function stochCalc() {
+  const c = closes(), hh = rollMax(highs(), IND.stoch.p), ll = rollMin(lows(), IND.stoch.p);
+  const raw = c.map((x, i) => (hh[i] - ll[i] ? (100 * (x - ll[i])) / (hh[i] - ll[i]) : 50));
+  const k = smaArr(raw.map((x) => (isNaN(x) ? 0 : x)), IND.stoch.s).map((x, i) => (i < IND.stoch.p + IND.stoch.s - 2 ? NaN : x));
+  const d = smaArr(k.map((x) => (isNaN(x) ? 0 : x)), 3).map((x, i) => (isNaN(k[i]) || i < IND.stoch.p + IND.stoch.s ? NaN : x));
+  return { k, d };
+}
+function adxCalc() {
+  const b = S.bars, p = IND.adx.p, pdm = [0], mdm = [0];
+  for (let i = 1; i < b.length; i++) { const u = b[i].high - b[i - 1].high, d = b[i - 1].low - b[i].low; pdm.push(u > d && u > 0 ? u : 0); mdm.push(d > u && d > 0 ? d : 0); }
+  const tr = wilder(trArr(), p), sp = wilder(pdm, p), sm = wilder(mdm, p);
+  const pdi = sp.map((x, i) => (100 * x) / tr[i]), mdi = sm.map((x, i) => (100 * x) / tr[i]);
+  const dx = pdi.map((x, i) => (x + mdi[i] ? (100 * Math.abs(x - mdi[i])) / (x + mdi[i]) : NaN));
+  const first = dx.findIndex((x) => !isNaN(x)), adx = new Array(dx.length).fill(NaN);
+  if (first >= 0) wilder(dx.slice(first), p).forEach((x, i) => (adx[first + i] = x));
+  return { pdi, mdi, adx };
+}
+function cciArr() {
+  const p = IND.cci.p, tp = S.bars.map((b) => (b.high + b.low + b.close) / 3), m = smaArr(tp, p);
+  return tp.map((x, i) => { if (isNaN(m[i])) return NaN; let md = 0; for (let j = i - p + 1; j <= i; j++) md += Math.abs(tp[j] - m[i]); md /= p; return md ? (x - m[i]) / (0.015 * md) : 0; });
+}
+function wrArr() { const c = closes(), hh = rollMax(highs(), IND.wr.p), ll = rollMin(lows(), IND.wr.p); return c.map((x, i) => (hh[i] - ll[i] ? (-100 * (hh[i] - x)) / (hh[i] - ll[i]) : NaN)); }
+function mfiArr() {
+  const b = S.bars, p = IND.mfi.p, tp = b.map((x) => (x.high + x.low + x.close) / 3), o = new Array(b.length).fill(NaN);
+  for (let i = p; i < b.length; i++) { let pos = 0, neg = 0; for (let j = i - p + 1; j <= i; j++) { const f = tp[j] * (b[j].volume || 0); if (tp[j] > tp[j - 1]) pos += f; else if (tp[j] < tp[j - 1]) neg += f; } o[i] = neg ? 100 - 100 / (1 + pos / neg) : 100; }
+  return o;
+}
+function obvArr() { const b = S.bars; let s = 0; return b.map((x, i) => { if (i) s += x.close > b[i - 1].close ? x.volume || 0 : x.close < b[i - 1].close ? -(x.volume || 0) : 0; return s; }); }
+
 // crée les séries (une seule fois) ; les données sont recalculées par refreshIndicators()
 function buildIndicators() {
   if (!chart || !S.bars.length) return;
@@ -1439,6 +1531,15 @@ function buildIndicators() {
     line(() => toLine(bbBands().up), '#2ec4d6', 0, 1);
     line(() => toLine(bbBands().lo), '#2ec4d6', 0, 1);
   }
+  if (IND.vwap.on) line(() => toLine(vwapArr()), '#ff6fb5', 0, 1.5);
+  if (IND.kc.on) { line(() => toLine(kcBands().mid), 'rgba(255,159,67,.75)', 0, 1, 2); line(() => toLine(kcBands().up), '#ff9f43', 0, 1); line(() => toLine(kcBands().lo), '#ff9f43', 0, 1); }
+  if (IND.dc.on) { line(() => toLine(dcBands().mid), 'rgba(122,214,122,.7)', 0, 1, 2); line(() => toLine(dcBands().up), '#7ad67a', 0, 1); line(() => toLine(dcBands().lo), '#7ad67a', 0, 1); }
+  if (IND.ichi.on) {
+    line(() => ichiCalc().ten, '#4c9cff', 0, 1); line(() => ichiCalc().kij, '#e5484d', 0, 1);
+    line(() => ichiCalc().a, 'rgba(46,204,113,.85)', 0, 1); line(() => ichiCalc().b, 'rgba(229,72,77,.85)', 0, 1);
+  }
+  if (IND.psar.on) line(() => toLine(psarArr()), '#f0b429', 0, 1, 0, { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.6 });
+  if (IND.st.on) line(() => supertrend(), T.up, 0, 2);
   let pane = 1;
   if (IND.rsi.on) {
     const s = line(() => toLine(rsiArr(closes(), IND.rsi.p)), '#b07cff', pane, 1.5, 0, { lastValueVisible: true, title: 'RSI ' + IND.rsi.p, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } });
@@ -1449,7 +1550,21 @@ function buildIndicators() {
     add(LWC.HistogramSeries, {}, pane, () => { const { macd, sig } = macdCalc(); return macd.map((v, i) => (!isNaN(v) && !isNaN(sig[i]) ? { time: S.bars[i].time, value: v - sig[i], color: alpha(v - sig[i] >= 0 ? T.up : T.down, 0.6) } : null)).filter(Boolean); });
     line(() => toLine(macdCalc().macd), '#4c9cff', pane);
     line(() => toLine(macdCalc().sig), '#ff9f43', pane);
+    pane++;
   }
+  const osc = (title, calc, color, levels = [], prec = 1, more = []) => {
+    const s = line(calc, color, pane, 1.5, 0, { lastValueVisible: true, title, priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
+    levels.forEach((v) => s.createPriceLine({ price: v, color: T.faint, lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
+    more.forEach(([c, col]) => line(c, col, pane, 1.2));
+    pane++;
+  };
+  if (IND.stoch.on) osc('Stoch ' + IND.stoch.p, () => toLine(stochCalc().k), '#4c9cff', [80, 20], 1, [[() => toLine(stochCalc().d), '#ff9f43']]);
+  if (IND.atr.on) osc('ATR ' + IND.atr.p, () => toLine(atrArr(IND.atr.p)), '#ff6fb5', [], S.prec);
+  if (IND.adx.on) osc('ADX ' + IND.adx.p, () => toLine(adxCalc().adx), '#f0b429', [25], 1, [[() => toLine(adxCalc().pdi), T.up], [() => toLine(adxCalc().mdi), T.down]]);
+  if (IND.cci.on) osc('CCI ' + IND.cci.p, () => toLine(cciArr()), '#2ec4d6', [100, -100], 0);
+  if (IND.wr.on) osc('%R ' + IND.wr.p, () => toLine(wrArr()), '#b07cff', [-20, -80], 1);
+  if (IND.mfi.on) osc('MFI ' + IND.mfi.p, () => toLine(mfiArr()), '#7ad67a', [80, 20], 1);
+  if (IND.obv.on) osc('OBV', () => toLine(obvArr()), '#8fa3bf', [], 0);
   refreshIndicators();
   chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1));
   volSeries.applyOptions({ visible: IND.vol.on });
@@ -1462,26 +1577,43 @@ function indLegend() {
   if (IND.bb.on) parts.push(`<span style="color:#2ec4d6">BB ${IND.bb.p},${IND.bb.k}</span>`);
   if (IND.rsi.on) parts.push(`<span style="color:#b07cff">RSI ${IND.rsi.p}</span>`);
   if (IND.macd.on) parts.push(`<span style="color:#4c9cff">MACD</span>`);
+  const extra = [['vwap', '#ff6fb5', 'VWAP'], ['kc', '#ff9f43', `KC ${IND.kc.p},${IND.kc.k}`], ['dc', '#7ad67a', `DC ${IND.dc.p}`], ['ichi', '#4c9cff', 'Ichimoku'], ['psar', '#f0b429', 'SAR'], ['st', T.up, `Supertrend ${IND.st.p},${IND.st.k}`],
+    ['stoch', '#4c9cff', `Stoch ${IND.stoch.p}`], ['atr', '#ff6fb5', `ATR ${IND.atr.p}`], ['adx', '#f0b429', `ADX ${IND.adx.p}`], ['cci', '#2ec4d6', `CCI ${IND.cci.p}`], ['wr', '#b07cff', `%R ${IND.wr.p}`], ['mfi', '#7ad67a', `MFI ${IND.mfi.p}`], ['obv', '#8fa3bf', 'OBV']];
+  for (const [k, c, l] of extra) if (IND[k]?.on) parts.push(`<span style="color:${c}">${l}</span>`);
   return parts.length ? `<div class="ind-leg">${parts.join(' · ')}</div>` : '';
 }
 function renderIndDialog() {
   const ma = (k) => `<div class="ind-row"><label class="sw"><input type="checkbox" data-k="${k}.on" ${IND[k].on ? 'checked' : ''}><span></span></label>
     <select data-k="${k}.type"><option ${IND[k].type === 'SMA' ? 'selected' : ''}>SMA</option><option ${IND[k].type === 'EMA' ? 'selected' : ''}>EMA</option></select>
     <span>Moyenne mobile</span><input type="number" min="2" max="500" data-k="${k}.p" value="${IND[k].p}"><input type="color" data-k="${k}.color" value="${IND[k].color}"></div>`;
+  const num = (k, min, max, step = 1) => { const [a, b] = k.split('.'); return `<input type="number" min="${min}" max="${max}" step="${step}" data-k="${k}" value="${IND[a][b]}">`; };
   const row = (k, label, extra = '') => `<div class="ind-row"><label class="sw"><input type="checkbox" data-k="${k}.on" ${IND[k].on ? 'checked' : ''}><span></span></label><span class="grow">${label}</span>${extra}</div>`;
   $('#indBody').innerHTML = `<p class="dim small" style="margin-top:0">Superposés au graphique</p>${ma('ma1')}${ma('ma2')}${ma('ma3')}
     ${row('bb', 'Bandes de Bollinger', `<input type="number" min="2" max="200" data-k="bb.p" value="${IND.bb.p}"><input type="number" min="0.5" max="5" step="0.5" data-k="bb.k" value="${IND.bb.k}">`)}
     ${row('vol', 'Volume')}
+    ${row('vwap', 'VWAP (prix moyen pondéré par le volume)')}
+    ${row('kc', 'Canaux de Keltner', num('kc.p', 2, 200) + num('kc.k', 0.5, 5, 0.5))}
+    ${row('dc', 'Canaux de Donchian', num('dc.p', 2, 200))}
+    ${row('ichi', 'Ichimoku', num('ichi.t', 2, 100) + num('ichi.k', 2, 100) + num('ichi.b', 2, 200))}
+    ${row('psar', 'SAR parabolique', num('psar.step', 0.01, 0.2, 0.01) + num('psar.max', 0.05, 1, 0.05))}
+    ${row('st', 'Supertrend', num('st.p', 2, 100) + num('st.k', 0.5, 10, 0.5))}
     <p class="dim small">Dans un panneau séparé</p>
     ${row('rsi', 'RSI', `<input type="number" min="2" max="100" data-k="rsi.p" value="${IND.rsi.p}">`)}
     ${row('macd', 'MACD', `<input type="number" min="2" data-k="macd.f" value="${IND.macd.f}"><input type="number" min="2" data-k="macd.s" value="${IND.macd.s}"><input type="number" min="2" data-k="macd.sig" value="${IND.macd.sig}">`)}
+    ${row('stoch', 'Stochastique', num('stoch.p', 2, 100) + num('stoch.s', 1, 20))}
+    ${row('adx', 'ADX (force de la tendance, +DI / −DI)', num('adx.p', 2, 100))}
+    ${row('atr', 'ATR (volatilité)', num('atr.p', 2, 100))}
+    ${row('cci', 'CCI', num('cci.p', 2, 200))}
+    ${row('wr', 'Williams %R', num('wr.p', 2, 100))}
+    ${row('mfi', 'MFI (flux monétaire)', num('mfi.p', 2, 100))}
+    ${row('obv', 'OBV (volume cumulé)')}
     <div class="row end"><button class="btn ghost" id="indReset">Réinitialiser</button></div>`;
   $('#indReset').onclick = () => { IND = JSON.parse(JSON.stringify(IND_DEFAULT)); store.set('ind', IND); renderIndDialog(); buildIndicators(); };
 }
 $('#indBody').addEventListener('change', (e) => {
   const k = e.target.dataset.k; if (!k) return;
   const [a, b] = k.split('.');
-  IND[a][b] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' ? Math.max(+e.target.min || 0, +e.target.value || 0) : e.target.value;
+  IND[a][b] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' ? Math.min(+e.target.max || Infinity, Math.max(+e.target.min || 0, +e.target.value || 0)) : e.target.value;
   store.set('ind', IND); buildIndicators();
 });
 $('#indBtn').addEventListener('click', () => { renderIndDialog(); $('#indDlg').showModal(); });
