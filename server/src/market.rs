@@ -41,6 +41,58 @@ pub struct SearchItem {
     pub kind: String,
 }
 
+/// Noms courants (en français et en anglais) qu'une recherche Yahoo ne comprend pas, comme « or » ou « pétrole ».
+/// (mots-clés, symbole, nom affiché, place, type)
+const CURATED: &[(&[&str], &str, &str, &str, &str)] = &[
+    (&["or", "gold", "xau", "xauusd", "metal jaune"], "GC=F", "Or (once, contrat à terme COMEX)", "COMEX", "matière première"),
+    (&["or", "gold", "paxg", "xau"], "BINANCE:PAXGUSDT", "PAX Gold, jeton adossé à l'or (24 h/24)", "Binance", "crypto"),
+    (&["argent", "silver", "xag", "xagusd"], "SI=F", "Argent (once, contrat à terme COMEX)", "COMEX", "matière première"),
+    (&["platine", "platinum"], "PL=F", "Platine (contrat à terme)", "NYMEX", "matière première"),
+    (&["palladium"], "PA=F", "Palladium (contrat à terme)", "NYMEX", "matière première"),
+    (&["cuivre", "copper"], "HG=F", "Cuivre (contrat à terme)", "COMEX", "matière première"),
+    (&["petrole", "pétrole", "oil", "wti", "brut"], "CL=F", "Pétrole brut WTI (baril)", "NYMEX", "matière première"),
+    (&["petrole", "pétrole", "oil", "brent", "brut"], "BZ=F", "Pétrole Brent (baril)", "ICE", "matière première"),
+    (&["gaz", "gaz naturel", "natural gas"], "NG=F", "Gaz naturel (contrat à terme)", "NYMEX", "matière première"),
+    (&["ble", "blé", "wheat"], "ZW=F", "Blé (contrat à terme)", "CBOT", "matière première"),
+    (&["mais", "maïs", "corn"], "ZC=F", "Maïs (contrat à terme)", "CBOT", "matière première"),
+    (&["cafe", "café", "coffee"], "KC=F", "Café (contrat à terme)", "ICE", "matière première"),
+    (&["cacao", "cocoa"], "CC=F", "Cacao (contrat à terme)", "ICE", "matière première"),
+    (&["sucre", "sugar"], "SB=F", "Sucre (contrat à terme)", "ICE", "matière première"),
+    (&["cac", "cac 40", "cac40", "bourse de paris"], "^FCHI", "CAC 40", "Euronext Paris", "indice"),
+    (&["bel 20", "bel20", "bourse de bruxelles"], "^BFX", "BEL 20", "Euronext Bruxelles", "indice"),
+    (&["dax", "allemagne"], "^GDAXI", "DAX", "Francfort", "indice"),
+    (&["euro stoxx", "stoxx", "eurostoxx"], "^STOXX50E", "Euro Stoxx 50", "Europe", "indice"),
+    (&["s&p", "sp500", "s&p 500", "sp 500"], "^GSPC", "S&P 500", "États-Unis", "indice"),
+    (&["nasdaq"], "^IXIC", "Nasdaq Composite", "États-Unis", "indice"),
+    (&["dow", "dow jones"], "^DJI", "Dow Jones", "États-Unis", "indice"),
+    (&["nikkei", "japon"], "^N225", "Nikkei 225", "Tokyo", "indice"),
+    (&["euro dollar", "eurusd", "eur usd"], "EURUSD=X", "Euro / Dollar", "Devises", "devise"),
+    (&["dollar", "usd eur", "usdeur"], "EUR=X", "Dollar / Euro", "Devises", "devise"),
+    (&["livre", "gbp", "eurgbp"], "EURGBP=X", "Euro / Livre sterling", "Devises", "devise"),
+    (&["franc suisse", "chf", "eurchf"], "EURCHF=X", "Euro / Franc suisse", "Devises", "devise"),
+    (&["yen", "jpy", "eurjpy"], "EURJPY=X", "Euro / Yen", "Devises", "devise"),
+];
+
+/// Recherche dans les noms courants : mot-clé égal, ou commençant par la saisie (au moins 2 lettres).
+fn curated(q: &str) -> Vec<SearchItem> {
+    let q = q.trim().to_lowercase();
+    if q.chars().count() < 2 {
+        return vec![];
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    // d'abord les mots-clés exacts (« cac » = CAC 40), puis ceux qui commencent par la saisie (« cac » → cacao)
+    for exact in [true, false] {
+        for (keys, sym, name, ex, kind) in CURATED {
+            let hit = keys.iter().any(|k| if exact { *k == q } else { q.chars().count() >= 3 && k.starts_with(&q) });
+            if hit && seen.insert(*sym) {
+                out.push(SearchItem { symbol: (*sym).into(), name: (*name).into(), exchange: (*ex).into(), kind: (*kind).into() });
+            }
+        }
+    }
+    out
+}
+
 pub const TIMEFRAMES: [&str; 11] = ["1m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M", "3M"];
 
 fn tf_seconds(tf: &str) -> i64 {
@@ -419,10 +471,11 @@ impl Market {
         if q.is_empty() {
             return vec![];
         }
+        let mut out = curated(q);
         if self.mock {
-            return mock_search(q);
+            out.extend(mock_search(q));
+            return out;
         }
-        let mut out = vec![];
         // Cryptos Binance
         let up = q.to_uppercase().replace(['/', ' ', '-'], "");
         if let Ok(pairs) = self.binance_pairs().await {
@@ -466,6 +519,9 @@ impl Market {
                 });
             }
         }
+        // sans doublon (Yahoo renvoie parfois aussi GC=F pour « gold »)
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|i| seen.insert(i.symbol.clone()));
         out
     }
 
@@ -851,4 +907,18 @@ fn mock_search(q: &str) -> Vec<SearchItem> {
         .filter(|(s, n, _, _)| s.to_lowercase().contains(&ql) || n.to_lowercase().contains(&ql))
         .map(|(s, n, e, k)| SearchItem { symbol: s.to_string(), name: n.to_string(), exchange: e.to_string(), kind: k.to_string() })
         .collect()
+}
+
+#[cfg(test)]
+mod recherche {
+    use super::curated;
+    #[test]
+    fn noms_courants() {
+        let or: Vec<String> = curated("or").into_iter().map(|i| i.symbol).collect();
+        assert_eq!(or, vec!["GC=F", "BINANCE:PAXGUSDT"]);
+        assert_eq!(curated("Pétrole")[0].symbol, "CL=F");
+        assert_eq!(curated("gol")[0].symbol, "GC=F");
+        assert!(curated("o").is_empty());
+        assert_eq!(curated("cac")[0].symbol, "^FCHI");
+    }
 }

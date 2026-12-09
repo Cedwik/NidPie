@@ -933,7 +933,7 @@ searchDlg.addEventListener('close', () => setTimeout(() => (searchTarget = null)
 function openSearch() { searchDlg.showModal(); $('#searchInput').placeholder = 'Rechercher : bitcoin, NVDA, apple, S&P 500…'; $('#searchInput').value = ''; $('#searchResults').innerHTML = ''; $('#searchInput').focus(); }
 $('#symBtn').addEventListener('click', openSearch);
 $('#addSymBtn').addEventListener('click', openSearch);
-const KIND = { crypto: 'Crypto', action: 'Action', etf: 'ETF', indice: 'Indice', devise: 'Devise', future: 'Future', fonds: 'Fonds' };
+const KIND = { crypto: 'Crypto', action: 'Action', etf: 'ETF', indice: 'Indice', devise: 'Devise', future: 'Contrat à terme', fonds: 'Fonds', 'matière première': 'Matière première' };
 let searchItems = [], searchSel = 0;
 const doSearch = debounce(async (q) => {
   if (!q.trim()) { $('#searchResults').innerHTML = ''; return; }
@@ -945,7 +945,7 @@ function renderSearch() {
   $('#searchResults').innerHTML = searchItems.length ? searchItems.map((r, i) => `
     <li class="r-item ${i === searchSel ? 'sel' : ''}" data-i="${i}">
       <div class="r-sym">${logoHtml(r.symbol, 'sm')} ${esc(shortSym(r.symbol))}${S.watch.some((w) => w.symbol === r.symbol) ? ' <span class="dim small">· dans la liste</span>' : ''}</div>
-      <div class="r-kind"><b>${esc(KIND[r.kind] || r.kind)}</b><br>${esc(r.exchange)}</div>
+      <div class="r-kind"><b>${esc(t(KIND[r.kind] || r.kind))}</b><br>${esc(r.exchange)}</div>
       <div class="r-name">${esc(r.name)}</div></li>`).join('') : '<li class="empty">Aucun résultat</li>';
 }
 $('#searchInput').addEventListener('input', (e) => doSearch(e.target.value));
