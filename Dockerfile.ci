@@ -19,6 +19,6 @@ RUN sed -i "s/__V__/${VIGIE_VERSION}/g" /app/web/index.html
 COPY downloads/ /app/downloads/
 VOLUME /data
 EXPOSE 8420
-LABEL org.opencontainers.image.source="https://github.com/Cedwik/Vigie"
+LABEL org.opencontainers.image.source="https://github.com/Cedwik/NidPie"
 # le serveur tourne sans les droits root ; /data est d'abord remis à son nom (anciennes installations)
 CMD ["/bin/sh", "-c", "mkdir -p /data && chown -R vigie:vigie /data && exec setpriv --reuid=vigie --regid=vigie --init-groups --no-new-privs /app/vigie-server"]

@@ -17,7 +17,7 @@ Dans le terminal du Zima (Réglages → Mode développeur → Terminal web) :
 
 ```
 mkdir -p /DATA/AppData/vigie && cd /DATA/AppData/vigie
-curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Cedwik/Vigie/main/docker-compose.yml
+curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Cedwik/NidPie/main/docker-compose.yml
 sed -i 's/change-moi/VOTRE-CODE/' docker-compose.yml
 sudo docker compose up -d
 ```
@@ -53,7 +53,7 @@ Sur le site, ouvrez **⚙ Réglages**, puis **Alertes Telegram**, et suivez les 
 
 ## 4. NidPieBar sur Windows
 
-1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger NidPieBar.exe**. Vous le trouvez aussi dans les [Releases GitHub](https://github.com/Cedwik/Vigie/releases/latest).
+1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger NidPieBar.exe**. Vous le trouvez aussi dans les [Releases GitHub](https://github.com/Cedwik/NidPie/releases/latest).
 2. Lancez-le. Au premier démarrage, la fenêtre **Connexion** s'ouvre : indiquez l'adresse du serveur (`http://ADRESSE-DU-ZIMA:8420`) et votre code.
 3. Utilisation :
    - **Bandeau** : glissez-le pour le déplacer. Un double-clic ou un clic droit ouvre les alarmes et les réglages.
@@ -94,7 +94,7 @@ Les alertes arrivent sur Telegram, sur le site et dans NidPieBar.
 
 ## Appli Android et widget
 
-Téléchargez **NidPie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Releases](https://github.com/Cedwik/Vigie/releases/latest).
+Téléchargez **NidPie.apk** depuis ⚙ Réglages sur le site, ou depuis les [Releases](https://github.com/Cedwik/NidPie/releases/latest).
 - Au premier lancement, indiquez l'adresse de la maison, éventuellement celle de l'extérieur (Tailscale), et votre code. L'appli choisit seule l'adresse qui répond.
 - **Widget** : appui long sur l'écran d'accueil → Widgets → NidPie. Il affiche vos favoris ★ avec leur prix et leur variation, et se met à jour toutes les 15 minutes ou d'un appui sur ↻. Un appui sur une ligne ouvre le symbole.
 - Appui long sur l'icône de l'appli → **Connexion** pour changer d'adresse.

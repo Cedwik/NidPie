@@ -164,7 +164,7 @@ if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(nu
 if (IN_APP) document.body.classList.add('in-app');
 // dans l'appli Android, un téléchargement sur le serveur ne fait rien : on passe par GitHub, qui s'ouvre dans le navigateur du téléphone
 if (IN_APP) document.querySelectorAll('a[href^="download/"]').forEach((a) => {
-  a.href = 'https://github.com/Cedwik/Vigie/releases/latest/download/' + a.getAttribute('href').slice(9);
+  a.href = 'https://github.com/Cedwik/NidPie/releases/latest/download/' + a.getAttribute('href').slice(9);
   a.removeAttribute('download'); a.target = '_blank'; a.rel = 'noopener';
 });
 
@@ -1163,7 +1163,7 @@ async function checkVersion() {
   $('#verInstDate').textContent = S.buildDate ? `publiée le ${fmtDate(S.buildDate)}` : (S.version === 'dev' ? 'version de développement' : '');
   $('#verLatest').textContent = 'recherche…'; $('#verLatestDate').textContent = ''; $('#verState').textContent = '';
   try {
-    const r = await fetch('https://api.github.com/repos/Cedwik/Vigie/releases/latest').then((x) => x.json());
+    const r = await fetch('https://api.github.com/repos/Cedwik/NidPie/releases/latest').then((x) => x.json());
     const n = (r.tag_name || '').replace('build-', '');
     $('#verLatest').textContent = n ? `n° ${n}` : '?';
     $('#verLatestDate').textContent = r.published_at ? `publiée le ${fmtDate(r.published_at)}` : '';
@@ -3512,7 +3512,7 @@ async function checkVerBadge() {
   if (S.version === 'dev') { verState = 'dev'; return renderVerBadge(); }
   if (PAGE_V && PAGE_V !== '__V__' && PAGE_V !== S.version) { verState = 'reload'; return renderVerBadge(); }
   try {
-    const r = await fetch('https://api.github.com/repos/Cedwik/Vigie/actions/runs?branch=main&per_page=6').then((x) => { if (!x.ok) throw 0; return x.json(); });
+    const r = await fetch('https://api.github.com/repos/Cedwik/NidPie/actions/runs?branch=main&per_page=6').then((x) => { if (!x.ok) throw 0; return x.json(); });
     const runs = r.workflow_runs || [], cur = +S.version;
     const okMax = Math.max(0, ...runs.filter((x) => x.conclusion === 'success').map((x) => x.run_number));
     const building = runs.some((x) => x.status !== 'completed' && x.run_number > cur);

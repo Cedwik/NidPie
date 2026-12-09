@@ -58,7 +58,7 @@ x-casaos:
   author: Cedwik
   developer: Cedwik
   category: Finance
-  icon: https://cdn.jsdelivr.net/gh/Cedwik/Vigie@main/web/icons/icon-512.png
+  icon: https://cdn.jsdelivr.net/gh/Cedwik/NidPie@main/web/icons/icon-512.png
   index: /
   port_map: "8420"
   scheme: http
