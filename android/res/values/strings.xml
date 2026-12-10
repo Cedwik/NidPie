@@ -5,7 +5,7 @@
     <string name="setup_title">Server connection</string>
     <string name="setup_intro">Enter the address of your NidPie server, then your username and password (or the server access code). They are only kept on this phone.</string>
     <string name="label_local">Home address</string>
-    <string name="hint_local">http://192.168.1.50:8420</string>
+    <string name="hint_local">https://zima.your-network.ts.net</string>
     <string name="label_remote">Address when away (optional)</string>
     <string name="hint_remote">https://zima.your-network.ts.net</string>
     <string name="help_remote">For example your Tailscale address. The app tries home first, then this one.</string>
@@ -31,4 +31,5 @@
     <string name="label_pass">Password</string>
     <string name="err_pass">Enter your password.</string>
     <string name="err_badlogin">Wrong username or password.</string>
+    <string name="err_https">Only https addresses are accepted (for example your Tailscale address https://….ts.net), so your password never travels in clear.</string>
 </resources>

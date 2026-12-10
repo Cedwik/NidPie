@@ -119,9 +119,21 @@ fn agent() -> ureq::Agent {
 fn base(c: &Config) -> String {
     let mut u = c.server_url.trim().trim_end_matches('/').to_string();
     if !u.is_empty() && !u.starts_with("http") {
-        u = format!("http://{u}");
+        u = format!("https://{u}");
     }
     u
+}
+
+/// Seules les adresses https sont acceptées : le mot de passe et le jeton ne circulent jamais en clair.
+fn secure(c: &Config) -> Result<String, String> {
+    let b = base(c);
+    if b.is_empty() {
+        return Err(tr("Serveur non configuré"));
+    }
+    if !b.to_ascii_lowercase().starts_with("https://") {
+        return Err(tr("Adresse non sécurisée : utilisez l'adresse https de NidPie (Réglages)"));
+    }
+    Ok(b)
 }
 
 fn enc(s: &str) -> String {
@@ -134,7 +146,7 @@ fn enc(s: &str) -> String {
 }
 
 fn api(ag: &ureq::Agent, c: &Config, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-    let url = format!("{}/api{}", base(c), path);
+    let url = format!("{}/api{}", secure(c)?, path);
     let res = match (method, body) {
         ("POST", b) => ag.post(&url).header("X-Vigie-Code", &c.code).send_json(b.unwrap_or(Value::Null)),
         ("DELETE", _) => ag.delete(&url).header("X-Vigie-Code", &c.code).call(),
@@ -150,7 +162,7 @@ fn api(ag: &ureq::Agent, c: &Config, method: &str, path: &str, body: Option<Valu
 
 /// Connexion par identifiant : le serveur renvoie un jeton de session, gardé à la place du code.
 fn login(ag: &ureq::Agent, c: &Config, user: &str, pass: &str) -> Result<String, String> {
-    let url = format!("{}/api/account/login", base(c));
+    let url = format!("{}/api/account/login", secure(c)?);
     let body = serde_json::json!({ "username": user, "password": pass, "device": "NidPieBar (Windows)" });
     match ag.post(&url).send_json(body) {
         Ok(mut r) => {
@@ -323,6 +335,7 @@ fn tr(fr: &str) -> String {
         "Tester et enregistrer" => "Test and save",
         "Connexion…" => "Connecting…",
         "Connecté au serveur ✔" => "Connected to the server ✔",
+        "Adresse non sécurisée : utilisez l'adresse https de NidPie (Réglages)" => "Insecure address: use NidPie's https address (Settings)",
         "Ouvrir le site" => "Open the site",
         "● Connecté" => "● Connected",
         "Ouvrir NidPie (site)" => "Open NidPie (site)",

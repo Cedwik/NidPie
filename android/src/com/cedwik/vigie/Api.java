@@ -31,12 +31,15 @@ final class Api {
     static String local(Context c) { return clean(prefs(c).getString("url_local", "")); }
     static String remote(Context c) { return clean(prefs(c).getString("url_remote", "")); }
     static String code(Context c) { return prefs(c).getString("code", ""); }
-    static boolean configured(Context c) { return !local(c).isEmpty() && !code(c).isEmpty(); }
+    static boolean configured(Context c) { return secure(local(c)) && (remote(c).isEmpty() || secure(remote(c))) && !code(c).isEmpty(); }
+
+    /** Seules les adresses https sont acceptées : identifiants et jeton ne circulent jamais en clair. */
+    static boolean secure(String u) { return u != null && u.toLowerCase(java.util.Locale.ROOT).startsWith("https://"); }
 
     static String clean(String u) {
         u = u == null ? "" : u.trim();
         while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
-        if (!u.isEmpty() && !u.startsWith("http")) u = "http://" + u;
+        if (!u.isEmpty() && !u.startsWith("http")) u = "https://" + u;
         return u;
     }
 

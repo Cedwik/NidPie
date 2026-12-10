@@ -95,3 +95,11 @@ Tests automatiques ajoutés : `comptes` (identifiants, mots de passe, jetons) et
 5. **NidPieBar** garde le code (ou le jeton de session) en clair dans `%APPDATA%\VigieBar\config.json`, lisible uniquement par votre session Windows.
 6. L'**ancienne clé Android** reste lisible dans l'historique Git : désinstallez toute version de NidPie.apk antérieure à cet audit.
 7. Les images Docker de base (`rust`, `debian`) ne sont pas épinglées par empreinte. Elles viennent des images officielles et sont mises à jour à chaque construction.
+
+
+## HTTPS obligatoire (10/12/2026)
+
+- L'appli Android refuse toute adresse en http (trafic en clair interdit dans le manifeste) et demande l'adresse https au démarrage si l'ancienne était en http.
+- NidPieBar refuse les adresses en http avant tout envoi (identifiants, jeton).
+- Le site affiche un bandeau d'avertissement s'il est ouvert en http ailleurs que sur l'ordinateur lui-même.
+- HTTPS fourni par Tailscale Serve (certificat valide en .ts.net, visible seulement du réseau privé), sans port ouvert sur le routeur.

@@ -30,6 +30,9 @@ public class SetupActivity extends Activity {
         save = findViewById(R.id.save);
         local.setText(Api.prefs(this).getString("url_local", ""));
         remote.setText(Api.prefs(this).getString("url_remote", ""));
+        // ancienne adresse en http : on explique pourquoi il faut la remplacer
+        String oldL = Api.prefs(this).getString("url_local", ""), oldR = Api.prefs(this).getString("url_remote", "");
+        if ((!oldL.isEmpty() && !Api.secure(Api.clean(oldL))) || (!oldR.isEmpty() && !Api.secure(Api.clean(oldR)))) showError(getString(R.string.err_https));
         // un jeton de session (64 caractères) n'est pas montré : seul un vrai code d'accès l'est
         String saved = Api.code(this);
         code.setText(saved.length() == 64 && saved.matches("[0-9a-f]+") ? "" : saved);
@@ -46,6 +49,7 @@ public class SetupActivity extends Activity {
         // mot de passe vide avec le même identifiant : on garde le jeton déjà enregistré
         final boolean keepToken = !u.isEmpty() && p.isEmpty() && c.isEmpty() && u.equals(Api.prefs(this).getString("user", "")) && kept.length() == 64;
         if (l.isEmpty()) { showError(getString(R.string.err_local)); return; }
+        if (!Api.secure(l) || (!r.isEmpty() && !Api.secure(r))) { showError(getString(R.string.err_https)); return; }
         if (u.isEmpty() && c.isEmpty()) { showError(getString(R.string.err_code)); return; }
         if (!u.isEmpty() && p.isEmpty() && !keepToken && c.isEmpty()) { showError(getString(R.string.err_pass)); return; }
         error.setVisibility(View.GONE);

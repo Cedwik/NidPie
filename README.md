@@ -22,7 +22,15 @@ sed -i 's/change-moi/VOTRE-CODE/' docker-compose.yml
 sudo docker compose up -d
 ```
 
-Remplacez `VOTRE-CODE` par le code d'accès de votre choix. Ouvrez ensuite `http://ADRESSE-DU-ZIMA:8420`.
+Remplacez `VOTRE-CODE` par le code d'accès de votre choix.
+
+**Accès sécurisé (obligatoire pour les applis)** : installez Tailscale sur le Zima et sur vos appareils, activez *HTTPS Certificates* dans la console Tailscale (onglet DNS), puis sur le Zima :
+
+```
+sudo docker exec $(sudo docker ps --format '{{.Names}}' | grep -i tailscale | head -1) tailscale serve --bg 8420
+```
+
+NidPie est alors joignable en `https://NOM-DU-ZIMA.VOTRE-RESEAU.ts.net`, depuis vos seuls appareils, sans aucun port ouvert. L'appli Android et NidPieBar n'acceptent que les adresses https.
 
 - Pour voir les messages du serveur : `sudo docker logs -f vigie`.
 - Pour connaître la version installée et la dernière publiée, avec leur date : ⚙ Réglages → Version, sur le site.
@@ -44,7 +52,7 @@ Sur le site, ouvrez **⚙ Réglages**, puis **Alertes Telegram**, et suivez les 
 
 ## 3. Sur le téléphone
 
-- **À la maison (Wi-Fi)** : ouvrez `http://ADRESSE-DU-ZIMA:8420` dans Chrome, puis menu **⋮ → Ajouter à l'écran d'accueil**.
+- **À la maison (Wi-Fi)** : ouvrez l'adresse https de NidPie dans Chrome, puis menu **⋮ → Ajouter à l'écran d'accueil**.
 - **En dehors de chez vous** : installez **Tailscale** (gratuit) sur le Zima (boutique d'applications ZimaOS) et sur le téléphone.
   Pour une vraie installation d'application, avec notifications du navigateur, il faut une adresse en HTTPS. Pour l'obtenir, tapez sur le Zima :
   `tailscale serve --bg 8420`
@@ -54,7 +62,7 @@ Sur le site, ouvrez **⚙ Réglages**, puis **Alertes Telegram**, et suivez les 
 ## 4. NidPieBar sur Windows
 
 1. Sur le site, ouvrez **⚙ Réglages** et cliquez sur **Télécharger NidPieBar.exe**. Vous le trouvez aussi dans les [Releases GitHub](https://github.com/Cedwik/NidPie/releases/latest).
-2. Lancez-le. Au premier démarrage, la fenêtre **Connexion** s'ouvre : indiquez l'adresse du serveur (`http://ADRESSE-DU-ZIMA:8420`) et votre code.
+2. Lancez-le. Au premier démarrage, la fenêtre **Connexion** s'ouvre : indiquez l'adresse https du serveur (`https://….ts.net`) et votre identifiant.
 3. Utilisation :
    - **Bandeau** : glissez-le pour le déplacer. Un double-clic ou un clic droit ouvre les alarmes et les réglages.
    - **Icône près de l'horloge** : passez la souris dessus pour voir les prix, faites un clic droit pour le menu (ouvrir le site, afficher ou masquer le bandeau, lancement au démarrage, quitter).

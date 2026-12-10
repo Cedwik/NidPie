@@ -925,3 +925,5 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .mov-seg button { flex: 1; min-height: 28px; border: 0; border-radius: 6px; background: none; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; display: grid; place-items: center; line-height: 1; }
 .mov-seg button:hover { color: var(--text); }
 .mov-seg button.active { background: var(--line); color: var(--text); font-weight: 600; }
+
+.http-warn { position: sticky; top: 0; z-index: 90; padding: 8px 14px; background: var(--down); color: #fff; font-size: 13px; font-weight: 600; text-align: center; }

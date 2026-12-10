@@ -162,6 +162,12 @@ if (QP.get('code')) { CODE = QP.get('code'); store.set('code', CODE); }
 if (QP.get('symbol')) S.symbol = QP.get('symbol');
 if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(null, '', location.pathname + location.hash);
 if (IN_APP) document.body.classList.add('in-app');
+// adresse en http (hors de l'ordinateur lui-même) : bandeau d'avertissement, le mot de passe circulerait en clair
+if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+  const b = document.createElement('div'); b.className = 'http-warn'; b.setAttribute('role', 'alert');
+  b.textContent = t('Adresse non sécurisée (http) : ouvrez NidPie avec son adresse https, par exemple celle de Tailscale en .ts.net.');
+  document.body.prepend(b);
+}
 // dans l'appli Android, un téléchargement sur le serveur ne fait rien : on passe par GitHub, qui s'ouvre dans le navigateur du téléphone
 if (IN_APP) document.querySelectorAll('a[href^="download/"]').forEach((a) => {
   a.href = 'https://github.com/Cedwik/NidPie/releases/latest/download/' + a.getAttribute('href').slice(9);

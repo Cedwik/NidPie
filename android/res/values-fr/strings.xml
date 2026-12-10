@@ -5,7 +5,7 @@
     <string name="setup_title">Connexion au serveur</string>
     <string name="setup_intro">Indiquez l\'adresse de votre serveur NidPie, puis votre identifiant et votre mot de passe (ou le code d\'accès du serveur). Ils sont gardés uniquement sur ce téléphone.</string>
     <string name="label_local">Adresse à la maison</string>
-    <string name="hint_local">http://192.168.1.50:8420</string>
+    <string name="hint_local">https://zima.votre-reseau.ts.net</string>
     <string name="label_remote">Adresse depuis l\'extérieur (facultatif)</string>
     <string name="hint_remote">https://zima.votre-reseau.ts.net</string>
     <string name="help_remote">Par exemple votre adresse Tailscale. L\'appli essaie d\'abord la maison, puis celle-ci.</string>
@@ -31,4 +31,5 @@
     <string name="label_pass">Mot de passe</string>
     <string name="err_pass">Indiquez votre mot de passe.</string>
     <string name="err_badlogin">Identifiant ou mot de passe incorrect.</string>
+    <string name="err_https">Seules les adresses https sont acceptées (par exemple votre adresse Tailscale https://….ts.net) : votre mot de passe ne circule jamais en clair.</string>
 </resources>
