@@ -163,9 +163,10 @@ if (QP.get('symbol')) S.symbol = QP.get('symbol');
 if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(null, '', location.pathname + location.hash);
 if (IN_APP) document.body.classList.add('in-app');
 // adresse en http (hors de l'ordinateur lui-même) : bandeau d'avertissement, le mot de passe circulerait en clair
-if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
-  const b = document.createElement('div'); b.className = 'http-warn'; b.setAttribute('role', 'alert');
-  b.textContent = t('Adresse non sécurisée (http) : ouvrez NidPie avec son adresse https, par exemple celle de Tailscale en .ts.net.');
+if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && sessionStorage.getItem('http_warn_off') !== '1') {
+  const b = document.createElement('div'); b.className = 'http-warn'; b.setAttribute('role', 'status');
+  b.innerHTML = `<span>⚠ ${esc(t('Adresse non sécurisée (http) : ouvrez NidPie avec son adresse https, par exemple celle de Tailscale en .ts.net.'))}</span><button type="button" aria-label="${esc(t('Fermer'))}" title="${esc(t('Masquer jusqu\'à la fermeture de l\'onglet'))}">✕</button>`;
+  b.querySelector('button').addEventListener('click', () => { try { sessionStorage.setItem('http_warn_off', '1'); } catch {} b.remove(); });
   document.body.prepend(b);
 }
 // dans l'appli Android, un téléchargement sur le serveur ne fait rien : on passe par GitHub, qui s'ouvre dans le navigateur du téléphone
@@ -3505,7 +3506,10 @@ function renderVerBadge() {
     unknown: '',
   }[verState];
   b.className = 'ver-badge s-' + verState;
-  b.innerHTML = `<i></i>${esc(v === 'dev' ? 'dev' : 'v' + v)}${txt ? `<span class="vb-t"> · ${esc(txt)}</span>` : ''}`;
+  // date et heure de la dernière mise à jour (moment de la publication sur GitHub)
+  const d = S.buildDate ? new Date(S.buildDate) : null;
+  const when = d && !isNaN(d) ? d.toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  b.innerHTML = `<i></i>${esc(v === 'dev' ? 'dev' : 'v' + v)}${when ? `<span class="vb-d"> · ${esc(when)}</span>` : ''}${txt ? `<span class="vb-t"> · ${esc(txt)}</span>` : ''}`;
   b.title = verState === 'reload' ? t('Cliquez pour charger la nouvelle version') : t('Version du site · cliquez pour les détails');
   b.hidden = false;
 }

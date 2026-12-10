@@ -926,4 +926,8 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .mov-seg button:hover { color: var(--text); }
 .mov-seg button.active { background: var(--line); color: var(--text); font-weight: 600; }
 
-.http-warn { position: sticky; top: 0; z-index: 90; padding: 8px 14px; background: var(--down); color: #fff; font-size: 13px; font-weight: 600; text-align: center; }
+.http-warn { position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 8px; max-width: min(92vw, 640px); padding: 6px 6px 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+@media (max-width: 860px) { .http-warn { bottom: calc(var(--nav-h) + 10px + env(safe-area-inset-bottom)); border-radius: 12px; } }
+.http-warn button { border: 0; background: none; color: var(--dim); cursor: pointer; font-size: 13px; padding: 2px 6px; line-height: 1; min-width: 28px; min-height: 24px; }
+.http-warn button:hover { color: var(--text); }
+.ver-badge .vb-d { color: var(--dim); }

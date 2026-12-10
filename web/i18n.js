@@ -424,6 +424,8 @@ const EN = {
   "Contrat à terme": "Futures",
   "Matière première": "Commodity",
   "Adresse non sécurisée (http) : ouvrez NidPie avec son adresse https, par exemple celle de Tailscale en .ts.net.": "Insecure address (http): open NidPie with its https address, for example your Tailscale .ts.net one.",
+  "Masquer jusqu'à la fermeture de l'onglet": "Hide until the tab is closed",
+  "Fermer": "Close",
   "Lire": "Read", "Plateforme": "Platform", "Tout cocher": "Select all", "Cocher pour suivre": "Tick to track", "Suivre la sélection": "Track selection", "Suivre la sélection ({0})": "Track selection ({0})", "Préparation…": "Preparing…",
   "{0} ligne(s) suivie(s) : {1}": "{0} line(s) tracked: {1}", "Pas de cours trouvé pour {0} : utilisez « ＋ Relier une adresse » dans une position.": "No price found for {0}: use \"＋ Link an address\" in a position.", "Lecture…": "Reading…", "Suivre": "Track", "Suivie": "Tracked", "non suivable": "not trackable",
   "jeton sans cours connu": "token with no known price", "valeur connue": "known value", "{0} · {1} ligne(s)": "{0} · {1} line(s)",
