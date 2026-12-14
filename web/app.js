@@ -1196,7 +1196,7 @@ async function openSettings() {
   $('#dispCur').value = DISP;
   $$('#favShowSeg button').forEach((b) => b.classList.toggle('active', b.dataset.fs === favShow()));
   settingsDlg.showModal();
-  refreshTg(); renderAccount(); renderBackups();
+  refreshTg(); renderAccount(); renderBackups(); renderUsage();
 }
 // onglets des réglages (le dernier ouvert est retenu)
 function setTab(k) {
@@ -1357,6 +1357,21 @@ $('#bkFile').addEventListener('change', async (e) => {
   try { const txt = await f.text(); JSON.parse(txt); await api('/restore', { method: 'POST', body: txt }); toast(t('Sauvegarde restaurée ✓')); setTimeout(() => location.reload(), 900); }
   catch (x) { toast('⚠ ' + esc(t(x instanceof SyntaxError ? 'ce fichier n\'est pas une sauvegarde NidPie valide' : x.message))); }
 });
+// place occupée par les données du compte (limite fixée par le serveur)
+const fmtBytes = (b) => (b >= 1048576 ? fmt(b / 1048576, b % 1048576 ? 1 : 0) + ' ' + t('Mo') : fmt(Math.max(1, Math.round(b / 1024)), 0) + ' ' + t('Ko'));
+async function renderUsage() {
+  const box = $('#usageBox');
+  let u; try { u = await api('/usage'); } catch { box.textContent = t('indisponible'); return; }
+  if (!(u.bytes >= 0 && u.max > 0)) { box.textContent = t('indisponible'); return; }
+  const pct = Math.min(100, u.bytes / u.max * 100);
+  const NAMES = { positions: 'Portefeuille', history: 'Historique du portefeuille', virtuals: 'Portefeuilles virtuels', notes: 'Notes', drawings: 'Dessins', alarms: 'Alarmes', watchlist: 'Liste de suivi' };
+  const parts = Object.entries(u.parts || {}).filter(([k, v]) => NAMES[k] && v > 2).sort((a, b) => b[1] - a[1]);
+  box.className = 'usage-box small';
+  box.innerHTML = `<div class="usage-line"><b>${esc(t('{0} sur {1}', fmtBytes(u.bytes), fmtBytes(u.max)))}</b><span class="dim">${pct < 0.1 ? '&lt; ' + esc(fmt(0.1, 1)) : esc(fmt(pct, pct < 10 ? 1 : 0))} %</span></div>
+    <div class="usage-bar ${pct > 85 ? 'full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${Math.max(pct, 0.5).toFixed(1)}%"></i></div>
+    <div class="usage-parts dim">${parts.map(([k, v]) => `<span>${esc(t(NAMES[k]))} · ${esc(fmtBytes(v))}</span>`).join('')}</div>
+    ${pct > 85 ? `<p class="down">${esc(t('Espace presque plein : supprimez d\'anciennes notes ou des dessins inutiles.'))}</p>` : ''}`;
+}
 async function renderBackups() {
   let list = []; try { list = await api('/backups'); } catch {}
   const label = (n) => { const m = n.match(/^(avant-restauration-)?(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2}))?/); if (!m) return n; const d = new Date(+m[2], +m[3] - 1, +m[4], +(m[5] || 0), +(m[6] || 0)); return (m[1] ? t('Avant restauration') + ' · ' : '') + d.toLocaleDateString(LOC, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) + (m[5] ? ' ' + m[5] + ':' + m[6] : ''); };

@@ -155,6 +155,7 @@ async fn main() {
         .route("/backup", get(backup_download))
         .route("/restore", post(backup_restore))
         .route("/backups", get(backups_list))
+        .route("/usage", get(usage))
         .route("/backups/{name}/restore", post(backups_restore))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth))
         .route("/account/config", get(account_config))
@@ -897,6 +898,26 @@ async fn restore_into(st: &AppState, me: &Me, v: Value) -> ApiResult {
 
 async fn backup_restore(State(st): State<AppState>, Extension(me): Extension<Me>, Json(v): Json<Value>) -> ApiResult {
     restore_into(&st, &me, v).await
+}
+
+/// Place occupée par les données du compte, comparée à la limite.
+async fn usage(Extension(me): Extension<Me>) -> Json<Value> {
+    let d = me.store.data.read().await;
+    let bytes = serde_json::to_vec(&*d).map(|b| b.len()).unwrap_or(0);
+    let part = |v: serde_json::Result<Vec<u8>>| v.map(|b| b.len()).unwrap_or(0);
+    Json(json!({
+        "bytes": bytes,
+        "max": clean::MAX_ACCOUNT_BYTES,
+        "parts": {
+            "positions": part(serde_json::to_vec(&d.positions)),
+            "history": part(serde_json::to_vec(&d.portfolio_history)),
+            "virtuals": part(serde_json::to_vec(&d.virtuals)),
+            "notes": part(serde_json::to_vec(&d.notes)),
+            "drawings": part(serde_json::to_vec(&d.drawings)),
+            "alarms": part(serde_json::to_vec(&d.alarms)),
+            "watchlist": part(serde_json::to_vec(&d.watchlist)),
+        }
+    }))
 }
 
 /// Sauvegardes automatiques gardées sur le serveur (les plus récentes d'abord).
