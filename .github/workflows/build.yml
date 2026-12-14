@@ -83,6 +83,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # garde-fou : un site cassé n'est jamais publié (syntaxe, ou fonction déclarée deux fois qui en remplace une autre)
+      - name: Contrôle du site
+        run: |
+          for f in web/*.js; do node --check "$f"; done
+          python3 - <<'PY'
+          import re, collections, glob, sys
+          bad = []
+          for f in glob.glob('web/*.js'):
+              s = open(f, encoding='utf-8').read()
+              c = collections.Counter(re.findall(r'^(?:async )?function (\w+)\s*\(', s, re.M))
+              bad += [f'{f}: {k}' for k, v in c.items() if v > 1]
+          if bad:
+              print('Fonctions déclarées deux fois :', *bad, sep='\n  ')
+              sys.exit(1)
+          PY
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: NidPieBar
