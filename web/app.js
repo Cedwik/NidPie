@@ -716,6 +716,9 @@ function updateWatchPrices(prev) {
   renderFavbar();
 }
 
+// ce qu'affichent les favoris du haut : prix actuel (par défaut), variation du jour, ou les deux
+const FAV_SHOW = ['price', 'pct', 'both'];
+function favShow() { const v = store.get('fav_show', 'price'); return FAV_SHOW.includes(v) ? v : 'price'; }
 function renderFavbar() {
   const favs = S.watch.filter((w) => w.fav);
   const bar = $('#favbar');
@@ -723,7 +726,10 @@ function renderFavbar() {
   bar.hidden = !favs.length;
   bar.innerHTML = favs.map((w) => {
     const q = S.quotes[w.symbol];
-    return `<button class="fav ${w.symbol === S.symbol ? 'active' : ''}" data-sym="${esc(w.symbol)}">${logoHtml(w.symbol, 'sm')}<b>${esc(shortSym(w.symbol))}</b>${q ? `<span class="${q.change_pct >= 0 ? 'up' : 'down'}">${fmtPct(q.change_pct)}</span>` : ''}</button>`;
+    const mode = favShow(), cls = q && q.change_pct >= 0 ? 'up' : 'down';
+    const val = !q ? '' : mode === 'pct' ? `<span class="${cls}">${fmtPct(q.change_pct)}</span>`
+      : `<span class="${cls} fav-px">${q.price != null ? fmtShort(q.price) : ''}</span>${mode === 'both' ? `<span class="${cls} fav-pc">${fmtPct(q.change_pct)}</span>` : ''}`;
+    return `<button class="fav ${w.symbol === S.symbol ? 'active' : ''}" data-sym="${esc(w.symbol)}">${logoHtml(w.symbol, 'sm')}<b>${esc(shortSym(w.symbol))}</b>${val}</button>`;
   }).join('');
 }
 $('#favbar').addEventListener('click', (e) => { const b = e.target.closest('[data-sym]'); if (b) loadSymbol(b.dataset.sym); });
@@ -1187,6 +1193,7 @@ async function openSettings() {
   setTab(store.get('set_tab', 'account'));
   $('#privDefault').checked = !!S.privacy;
   $('#dispCur').value = DISP;
+  $$('#favShowSeg button').forEach((b) => b.classList.toggle('active', b.dataset.fs === favShow()));
   settingsDlg.showModal();
   refreshTg(); renderAccount(); renderBackups();
 }
@@ -1210,6 +1217,12 @@ $('#dispCur').addEventListener('change', async (e) => {
   try { phChart?.applyOptions(loc); } catch {} try { hpChart?.applyOptions(loc); } catch {}
   renderPortfolio(); renderPortHistory?.(); S.platsFull = true; renderHome(); if (S.homePage === 'port') drawPortDetailChart?.();
   toast(t('Montants affichés en {0}', DISP));
+});
+$('#favShowSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fs]'); if (!b || !FAV_SHOW.includes(b.dataset.fs)) return;
+  store.set('fav_show', b.dataset.fs);
+  $$('#favShowSeg button').forEach((x) => x.classList.toggle('active', x === b));
+  renderFavbar();
 });
 $('#privDefault').addEventListener('change', (e) => { if (!!S.privacy !== e.target.checked) $('#privBtn').click(); });
 async function refreshTg() {

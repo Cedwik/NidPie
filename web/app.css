@@ -165,6 +165,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-siz
 .fav:hover { border-color: var(--line-strong); }
 .fav.active { border-color: var(--accent); background: var(--accent-soft); }
 .fav span { font-size: 11px; font-weight: 600; }
+.fav .fav-pc { font-weight: 500; opacity: .8; }
 
 /* menus contextuels */
 .ctx { position: fixed; z-index: 200; min-width: 220px; max-width: 280px; background: var(--pop); border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px; box-shadow: 0 14px 40px var(--shadow); max-height: 80vh; overflow-y: auto; }
