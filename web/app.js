@@ -158,7 +158,8 @@ const S = {
 const QP = new URLSearchParams(location.search);
 const IN_APP = QP.get('app') === 'android' || store.get('in_app', false);
 if (QP.get('app') === 'android') store.set('in_app', true);
-if (QP.get('code')) { CODE = QP.get('code'); store.set('code', CODE); }
+// jeton de l'appli Android : lu par son pont interne (plus jamais par ?code= dans l'adresse, qu'un lien piégé pourrait imposer)
+if (IN_APP) { try { const c = window.NidPieApp?.code?.(); if (c && /^[\x21-\x7e]{4,200}$/.test(c)) { CODE = c; store.set('code', c); } } catch {} }
 if (QP.get('symbol')) S.symbol = QP.get('symbol');
 if (QP.has('code') || QP.has('symbol') || QP.has('app')) history.replaceState(null, '', location.pathname + location.hash);
 if (IN_APP) document.body.classList.add('in-app');
@@ -1068,7 +1069,7 @@ function renderAlarms() {
       <div class="a-title">${logoHtml(a.symbol, 'sm')} ${esc(shortSym(a.symbol))} <span class="dim small">${esc(a.name)}</span></div>
       <div class="a-cond">${alarmCond(a)}</div>
       <div class="a-meta">${esc(when)}${a.note ? ' · 📝 ' + esc(a.note) : ''}</div>
-      <div class="a-actions">${a.active ? '' : `<button data-react="${a.id}" title="Réactiver">↻</button>`}<button data-adel="${a.id}" title="Supprimer">✕</button></div></li>`;
+      <div class="a-actions">${a.active ? '' : `<button data-react="${esc(a.id)}" title="Réactiver">↻</button>`}<button data-adel="${esc(a.id)}" title="Supprimer">✕</button></div></li>`;
   };
   $('#alarmList').innerHTML = !S.alarms.length
     ? '<li class="empty">Aucune alarme.<br>Utilisez 🔔 en haut, ou l\'outil 🔔 puis cliquez un prix sur le graphique.</li>'
@@ -2636,7 +2637,7 @@ function marketBox() {
 async function addToWatchFrom(sym, name) {
   if (inWatch(sym)) return;
   S.watch.push({ symbol: sym, name: name || shortSym(sym), group: '', flag: '', fav: false }); saveWatch(); renderWatch();
-  toast(t('{0} ajouté à votre liste', shortSym(sym))); refreshQuotes(); renderHome();
+  toast(esc(t('{0} ajouté à votre liste', shortSym(sym)))); refreshQuotes(); renderHome();
 }
 
 // ---------- portefeuilles virtuels : argent fictif pour s'entraîner, ou idées « si j'avais acheté »
@@ -2652,7 +2653,10 @@ function virtCalc(pf) {   // positions (coût moyen), argent restant, gains réa
   for (const x of tr) {
     const h = hold[x.symbol] = hold[x.symbol] || { symbol: x.symbol, name: x.name, qty: 0, cost: 0, cur: x.cur };
     if (x.kind === 'buy') { h.qty += x.qty; h.cost += x.eur + x.fee; cash -= x.eur + x.fee; spent += x.eur + x.fee; }
-    else { const q = Math.min(x.qty, h.qty), part = h.qty ? h.cost * q / h.qty : 0; realized += x.eur - x.fee - part; h.qty -= q; h.cost -= part; cash += x.eur - x.fee; }
+    else {   // seule la quantité réellement détenue est vendue (et créditée)
+      const q = Math.min(x.qty, h.qty), part = h.qty ? h.cost * q / h.qty : 0, got = x.qty ? (x.eur - x.fee) * q / x.qty : 0;
+      realized += got - part; h.qty -= q; h.cost -= part; cash += got;
+    }
   }
   const rows = Object.values(hold).filter((h) => h.qty > 1e-12).map((h) => {
     const q = S.quotes[h.symbol], v = q ? toEur(h.qty * q.price, q.currency) : null;
@@ -2729,6 +2733,25 @@ function renderWatchPf(pf) {
     </div>`;
   const errs = c.errors.length ? `<p class="small down">⚠ ${c.errors.map((e) => esc(`${shortAddr(e.address)} · ${CHAIN_NAME[e.chain] || e.chain || ''} : ${t(e.error)}`)).join('<br>')}</p>` : '';
   return stats + addrs + tools + table + errs + `<p class="small dim v-foot">${esc(t('Lecture seule des adresses publiques, mise à jour toutes les 10 minutes. Une personne peut avoir d\'autres adresses que celles-ci : la valeur affichée n\'est donc qu\'une partie de ce qu\'elle possède.'))}</p>`;
+}
+// rejoue toutes les opérations dans l'ordre des dates avec la nouvelle : à aucun moment on ne vend plus
+// que ce qu'on détenait, ni on ne dépense plus que l'argent fictif disponible à cette date
+function virtCheck(pf, nt) {
+  const all = [...pf.trades, nt].sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+  const held = {}; let cash = pf.cash ?? Infinity;
+  const day = (d) => new Date(d + 'T12:00').toLocaleDateString(LOC, { day: 'numeric', month: 'short', year: 'numeric' });
+  for (const x of all) {
+    const h = held[x.symbol] || 0;
+    if (x.kind === 'buy') {
+      cash -= x.eur + x.fee;
+      if (cash < -1e-6) return x === nt ? t('Pas assez d\'argent fictif le {0} : il restait {1}.', day(x.date), money(cash + x.eur + x.fee, 2)) : t('Impossible : l\'achat du {0} n\'aurait plus assez d\'argent fictif.', day(x.date));
+      held[x.symbol] = h + x.qty;
+    } else {
+      if (x.qty > h * (1 + 1e-9) + 1e-12) return x === nt ? t('Le {0}, vous n\'en déteniez que {1}.', day(x.date), qtyTxt(h)) : t('Impossible : la vente du {0} porterait sur plus que ce qui serait détenu.', day(x.date));
+      held[x.symbol] = h - x.qty; cash += x.eur - x.fee;
+    }
+  }
+  return null;
 }
 function virtBox() {
   if (!S.virt.length) return `<div class="h-empty">${esc(t('Entraînez-vous avec de l\'argent fictif, notez « si j\'avais acheté… », ou suivez l\'adresse d\'une autre personne.'))}<br><button class="btn tiny primary" data-hact="v-new" style="margin-top:8px">＋ ${esc(t('Créer'))}</button></div>`;
@@ -2939,10 +2962,9 @@ $('#vtForm').addEventListener('submit', async (e) => {
   const pf = S.virt.find((p) => p.id === S.virtSel); if (!pf) return;
   if (!vt.sym) { $('#vtErr').textContent = t('Choisissez un symbole dans la liste.'); $('#vtSym').focus(); return; }
   const c = vtCompute(); if (!c) { $('#vtErr').textContent = t('Indiquez un montant et un cours.'); return; }
-  const calc = virtCalc(pf);
-  if (vt.kind === 'buy' && calc.cash != null && c.eur + c.fee > calc.cash + 1e-6) { $('#vtErr').textContent = t('Pas assez d\'argent fictif : il reste {0}.', money(calc.cash, 2)); return; }
-  if (vt.kind === 'sell') { const h = calc.rows.find((r) => r.symbol === vt.sym); if (!h || c.qty > h.qty * (1 + 1e-9)) { $('#vtErr').textContent = t('Vous n\'en détenez que {0}.', h ? qtyTxt(h.qty) : '0'); return; } }
-  pf.trades.push({ id: uid().replace(/[^a-z0-9]/gi, ''), date: $('#vtDate').value || todayStr(), kind: vt.kind, symbol: vt.sym, name: vt.name, qty: c.qty, price: c.price, cur: vt.cur, eur: c.eur, fee: c.fee, note: $('#vtNote').value.trim() });
+  const tr = { id: uid().replace(/[^a-z0-9]/gi, ''), date: $('#vtDate').value || todayStr(), kind: vt.kind, symbol: vt.sym, name: vt.name, qty: c.qty, price: c.price, cur: vt.cur, eur: c.eur, fee: c.fee, note: $('#vtNote').value.trim() };
+  const bad = virtCheck(pf, tr); if (bad) { $('#vtErr').textContent = bad; return; }
+  pf.trades.push(tr);
   await saveVirt(); $('#vtDlg').close(); refreshQuotes(); renderHome();
   toast(t(vt.kind === 'buy' ? 'Achat fictif enregistré' : 'Vente fictive enregistrée'));
 });
@@ -3251,7 +3273,7 @@ function renderDetail() {
     const item = (a) => `<div class="hd-alarm ${a.active ? '' : 'done'}">
         <button class="w-sym" data-sym="${esc(a.symbol)}">${logoHtml(a.symbol)}<span class="hd-n"><b>${esc(shortSym(a.symbol))}</b><small>${esc(a.name)}</small></span></button>
         <div class="hd-ac"><div>${alarmCond(a)}</div><div class="small dim">${a.active ? dist(a) : esc(t('Déclenchée le {0} à {1}', new Date(a.triggered_at * 1000).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }), fmt(a.triggered_price)))}${a.note ? ' · 📝 ' + esc(a.note) : ''}</div></div>
-        <div class="hd-btns">${a.active ? '' : `<button class="btn tiny" data-hact="re" data-v="${a.id}">↻ ${esc(t('Réactiver'))}</button>`}<button class="btn tiny" data-hact="del" data-v="${a.id}">✕</button></div></div>`;
+        <div class="hd-btns">${a.active ? '' : `<button class="btn tiny" data-hact="re" data-v="${esc(a.id)}">↻ ${esc(t('Réactiver'))}</button>`}<button class="btn tiny" data-hact="del" data-v="${esc(a.id)}">✕</button></div></div>`;
     wrap(detailHead(t('Alarmes'), esc(t('{0} actives, {1} déclenchées', act.length, done.length)), `<button class="btn primary" data-hact="newalarm">＋ ${esc(t('Nouvelle alarme'))}</button>`) + `
       <div class="h-sec">${esc(t('Actives'))}</div><div class="h-box">${act.map(item).join('') || none('Aucune alarme.')}</div>
       ${done.length ? `<div class="h-sec">${esc(t('Déclenchées'))}</div><div class="h-box">${done.map(item).join('')}</div>` : ''}`);

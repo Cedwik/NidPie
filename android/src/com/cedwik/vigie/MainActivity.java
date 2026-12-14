@@ -13,6 +13,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebViewClient;
 
 import java.net.URLEncoder;
@@ -69,7 +70,10 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onPageStarted(WebView v, String url, Bitmap f) { }
+            public void onPageStarted(WebView v, String url, Bitmap f) {
+                // le jeton n'est remis qu'aux pages du serveur configuré
+                ownPage = base != null && url != null && sameOrigin(Uri.parse(url), Uri.parse(base));
+            }
 
             @Override
             public void onPageFinished(WebView v, String url) {
@@ -77,7 +81,19 @@ public class MainActivity extends Activity {
                 web.setVisibility(View.VISIBLE);
             }
         });
+        web.addJavascriptInterface(new Bridge(), "NidPieApp");
         connect(symbolOf(getIntent()));
+    }
+
+    /** Page actuellement chargée = serveur configuré (mis à jour au début de chaque chargement). */
+    private volatile boolean ownPage = false;
+
+    /** Pont lu par le site au démarrage : remplace l'ancien ?code= dans l'adresse (qui finissait dans les journaux). */
+    private final class Bridge {
+        @JavascriptInterface
+        public String code() {
+            return ownPage ? Api.code(MainActivity.this) : "";
+        }
     }
 
     @Override
@@ -126,7 +142,7 @@ public class MainActivity extends Activity {
                 }
                 base = b;
                 try {
-                    String url = b + "/?code=" + URLEncoder.encode(Api.code(this), "UTF-8") + "&app=android";
+                    String url = b + "/?app=android";
                     if (symbol != null) url += "&symbol=" + URLEncoder.encode(symbol, "UTF-8");
                     web.loadUrl(url);
                 } catch (Exception e) {

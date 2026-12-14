@@ -103,3 +103,18 @@ Tests automatiques ajoutés : `comptes` (identifiants, mots de passe, jetons) et
 - NidPieBar refuse les adresses en http avant tout envoi (identifiants, jeton).
 - Le site affiche un bandeau d'avertissement s'il est ouvert en http ailleurs que sur l'ordinateur lui-même.
 - HTTPS fourni par Tailscale Serve (certificat valide en .ts.net, visible seulement du réseau privé), sans port ouvert sur le routeur.
+
+## Relecture indépendante (14/12/2026)
+
+Une autre instance de Claude, qui n'avait rien vu du développement, a relu tout le code et attaqué un serveur local en mode simulé. Aucune faille critique : authentification, séparation des comptes et requêtes sortantes jugées saines. Points corrigés :
+
+| # | Gravité | Problème | Correction |
+|---|---|---|---|
+| R1 | Haute | Un compte pouvait remplir le disque et la mémoire (dessins, notes, alarmes, liste de suivi sans limite ; 60 requêtes = fichier de 121 Mo). Des milliers d'alarmes sur des symboles inconnus pouvaient faire bannir l'IP du serveur par Yahoo. | Nettoyage commun (`clean.rs`) avec plafonds par compte : 500 éléments suivis, 100 groupes, 500 alarmes, 300 notes, 300 symboles dessinés (64 Ko chacun), 60 adresses dont 5 clés xpub, fichier de compte limité à 8 Mo (refus 413). Cours introuvables mis de côté 10 minutes, 8 requêtes Yahoo simultanées au plus. |
+| R2 | Moyenne | Un lien piégé `/?code=…` remplaçait la session par celle d'un autre compte, sans avertissement. | Le site ignore `?code=`. L'appli Android remet son jeton par un pont interne, seulement aux pages du serveur configuré ; le jeton n'apparaît plus dans l'adresse. |
+| R3 | Moyenne | La restauration d'une sauvegarde sautait toutes les vérifications (identifiants piégés, adresses invalides, textes sans limite). | La restauration passe par les mêmes fonctions de nettoyage que chaque enregistrement ; identifiants échappés à l'affichage. |
+| R4 | Moyenne (bug) | L'historique du portefeuille cessait de s'enregistrer dès qu'une position était en GBP, CHF, etc. | Taux de change pour chaque devise rencontrée (et pence de Londres) ; repli sur le cours Binance pour les paires cotées en crypto. |
+| R5 | Basse (bug) | Portefeuilles virtuels : une vente antidatée créait de l'argent. | Opérations rejouées à la date choisie avant d'accepter ; une vente ne crédite que la quantité réellement détenue. |
+| R6 | Basse | Route publique des logos : les marqueurs « introuvable » remplissaient le plafond du cache. | Seuls les vrais logos comptent, marqueurs purgés, 200 téléchargements par minute au plus, contrôle de l'hôte. |
+| R7 | Basse | NidPieBar pouvait suivre une redirection vers http. | `https_only` et aucune redirection suivie ; exemples d'adresse en https. |
+| R8 | Basse | Un symbole venu de Yahoo était affiché sans échappement dans un message. | Échappé. |

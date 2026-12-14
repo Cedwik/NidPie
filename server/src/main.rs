@@ -2,6 +2,7 @@
 //! Sert le site web, stocke liste de suivi / dessins / alarmes, surveille les prix
 //! et envoie les alertes sur Telegram.
 mod accounts;
+mod clean;
 mod market;
 mod news;
 mod store;
@@ -640,7 +641,7 @@ struct KeyPut {
 }
 async fn taostats_put(Extension(me): Extension<Me>, Json(p): Json<KeyPut>) -> ApiResult {
     let k = p.key.trim().to_string();
-    if k.len() > 200 || !k.chars().all(|c| c.is_ascii_graphic()) {
+    if !clean::taostats_key_ok(&k) {
         return Err(err(StatusCode::BAD_REQUEST, "clé invalide"));
     }
     let mut d = me.store.data.write().await;
@@ -883,9 +884,12 @@ async fn restore_into(st: &AppState, me: &Me, v: Value) -> ApiResult {
     me.store.backup(&d, &st.spaces.backups_dir(&me.id), &format!("avant-restauration-{}", chrono::Local::now().format("%Y-%m-%d-%H%M%S")));
     data.access_code = d.access_code.clone(); // le code d'accès du serveur ne vient jamais d'un fichier
     data.revision = d.revision;
-    data.watchlist.truncate(500);
-    data.alarms.truncate(500);
-    data.positions.truncate(200);
+    // mêmes vérifications que pour chaque enregistrement : un fichier ne contourne rien
+    let mut data = clean::data(data, &HashMap::new());
+    data.access_code = d.access_code.clone();
+    if !clean::fits(&data) {
+        return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "sauvegarde trop volumineuse"));
+    }
     *d = data;
     me.store.save(&mut d);
     Ok(Json(json!({ "ok": true })))
@@ -999,7 +1003,13 @@ async fn get_watchlist(Extension(me): Extension<Me>) -> Json<Value> {
 }
 async fn put_watchlist(Extension(me): Extension<Me>, Json(list): Json<Vec<WatchItem>>) -> Json<Value> {
     let mut d = me.store.data.write().await;
-    d.watchlist = list;
+    d.watchlist = clean::watchlist(list);
+    let ids: std::collections::HashSet<String> = d.groups.iter().map(|g| g.id.clone()).collect();
+    for w in d.watchlist.iter_mut() {
+        if !w.group.is_empty() && !ids.contains(&w.group) {
+            w.group.clear();
+        }
+    }
     me.store.save(&mut d);
     Json(json!(d.watchlist))
 }
@@ -1009,7 +1019,7 @@ async fn get_groups(Extension(me): Extension<Me>) -> Json<Value> {
 }
 async fn put_groups(Extension(me): Extension<Me>, Json(list): Json<Vec<Group>>) -> Json<Value> {
     let mut d = me.store.data.write().await;
-    d.groups = list;
+    d.groups = clean::groups(list);
     let ids: Vec<String> = d.groups.iter().map(|g| g.id.clone()).collect();
     for w in d.watchlist.iter_mut() {
         if !w.group.is_empty() && !ids.contains(&w.group) {
@@ -1021,7 +1031,10 @@ async fn put_groups(Extension(me): Extension<Me>, Json(list): Json<Vec<Group>>) 
 }
 
 // -------------------------------------------------------------------- logos (sans code : simples images)
-async fn logo(State(st): State<AppState>, Query(q): Query<SymQ>) -> Response {
+async fn logo(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<SymQ>) -> Response {
+    if host_guard(&headers).is_err() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     match st.market.logo(&q.symbol, &st.data_dir).await {
         Some((bytes, mime)) => (
             [(axum::http::header::CONTENT_TYPE, mime), (axum::http::header::CACHE_CONTROL, "public, max-age=604800".to_string())],
@@ -1054,9 +1067,18 @@ struct NewAlarm {
     #[serde(default)]
     note: Option<String>,
 }
-async fn add_alarm(State(st): State<AppState>, Extension(me): Extension<Me>, Json(a): Json<NewAlarm>) -> ApiResult {
+async fn add_alarm(State(st): State<AppState>, Extension(me): Extension<Me>, Json(mut a): Json<NewAlarm>) -> ApiResult {
+    a.symbol = clean::symbol(&a.symbol);
+    a.name = clean::text(&a.name, 120);
+    a.note = a.note.map(|n| clean::text(&n, 500));
+    if a.symbol.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "symbole invalide"));
+    }
+    if me.store.data.read().await.alarms.len() >= clean::MAX_ALARMS {
+        return Err(err(StatusCode::BAD_REQUEST, "500 alarmes au maximum"));
+    }
     if a.kind.as_deref() == Some("pct") {
-        let pct = a.pct.filter(|p| p.is_finite() && *p > 0.0).ok_or_else(|| err(StatusCode::BAD_REQUEST, "pourcentage invalide"))?;
+        let pct = a.pct.filter(|p| p.is_finite() && *p > 0.0 && *p <= 1000.0).ok_or_else(|| err(StatusCode::BAD_REQUEST, "pourcentage invalide"))?;
         let dir = match a.direction.as_deref() { Some("up") => "up", Some("down") => "down", _ => "both" };
         let name = if a.name.is_empty() { a.symbol.clone() } else { a.name };
         let alarm = Alarm {
@@ -1138,60 +1160,7 @@ async fn get_portfolio(Extension(me): Extension<Me>) -> Json<Value> {
 async fn put_portfolio(Extension(me): Extension<Me>, Json(list): Json<Vec<Position>>) -> Json<Value> {
     let mut d = me.store.data.write().await;
     let old: HashMap<String, store::Wallet> = d.positions.iter().flat_map(|p| p.wallets.iter().map(|w| (w.id.clone(), w.clone()))).collect();
-    d.positions = list
-        .into_iter()
-        .filter(|p| p.qty.is_finite())
-        .take(200)
-        .map(|mut p| {
-            p.note = p.note.chars().take(500).collect();
-            p.platform = p.platform.trim().chars().take(40).collect();
-            p.name = p.name.chars().take(120).collect();
-            p.ops = std::mem::take(&mut p.ops)
-                .into_iter()
-                .filter(|o| o.qty.is_finite() && o.qty > 0.0 && matches!(o.kind.as_str(), "buy" | "sell" | "start"))
-                .filter(|o| o.price.is_none_or(|x| x.is_finite() && x >= 0.0) && o.fee.is_none_or(|x| x.is_finite() && x >= 0.0))
-                .take(2000)
-                .map(|mut o| {
-                    o.id = o.id.chars().take(40).collect();
-                    o.date = o.date.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
-                    o.platform = o.platform.trim().chars().take(40).collect();
-                    o.note = o.note.chars().take(300).collect();
-                    o
-                })
-                .collect();
-            // adresses suivies : forme vérifiée ; le dernier solde lu reste celui du serveur
-            p.wallets = std::mem::take(&mut p.wallets)
-                .into_iter()
-                .filter(|w| wallets::asset(&w.chain, &w.asset).is_some() && wallets::valid_address(&w.chain, &w.address))
-                .take(20)
-                .map(|mut w| {
-                    w.id = w.id.chars().filter(|c| c.is_ascii_alphanumeric()).take(40).collect();
-                    w.address = w.address.trim().to_string();
-                    match old.get(&w.id) {
-                        Some(o) if o.address == w.address && o.chain == w.chain && o.asset == w.asset => {
-                            w.last = o.last;
-                            w.checked = o.checked;
-                            w.error = o.error.clone();
-                        }
-                        _ => {
-                            w.last = None;
-                            w.checked = 0;
-                            w.error.clear();
-                        }
-                    }
-                    w
-                })
-                .collect();
-            // ordre chronologique (le solde de départ, sans date, en premier)
-            p.ops.sort_by(|a, b| a.date.cmp(&b.date));
-            p.apply_ops();
-            // adresses suivies : la quantité est celle lue sur la blockchain
-            if !p.wallets.is_empty() && p.wallets.iter().all(|w| w.last.is_some()) {
-                p.qty = (p.wallets.iter().map(|w| w.last.unwrap_or(0.0)).sum::<f64>() * 1e10).round() / 1e10;
-            }
-            p
-        })
-        .collect();
+    d.positions = clean::positions(list, &old);
     me.store.save(&mut d);
     Json(json!(d.positions))
 }
@@ -1200,17 +1169,7 @@ async fn get_platforms(Extension(me): Extension<Me>) -> Json<Value> {
 }
 async fn put_platforms(Extension(me): Extension<Me>, Json(map): Json<HashMap<String, PlatformInfo>>) -> Json<Value> {
     let mut d = me.store.data.write().await;
-    d.platforms = map
-        .into_iter()
-        .map(|(k, mut v)| {
-            v.memo = v.memo.chars().take(5000).collect();
-            v.every_days = v.every_days.min(366);
-            v.last_check = v.last_check.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
-            (k.trim().chars().take(40).collect::<String>(), v)
-        })
-        .filter(|(k, _)| !k.is_empty())
-        .take(60)
-        .collect();
+    d.platforms = clean::platforms(map);
     me.store.save(&mut d);
     Json(json!(d.platforms))
 }
@@ -1219,8 +1178,7 @@ async fn get_virtuals(Extension(me): Extension<Me>) -> Json<Value> {
 }
 async fn put_virtuals(Extension(me): Extension<Me>, Json(list): Json<Vec<store::VirtualPf>>) -> Json<Value> {
     let mut d = me.store.data.write().await;
-    let mut seen = std::collections::HashSet::new();
-    d.virtuals = list.into_iter().filter_map(|v| v.sanitize()).filter(|v| seen.insert(v.id.clone())).take(20).collect();
+    d.virtuals = clean::virtuals(list);
     me.store.save(&mut d);
     Json(json!(d.virtuals))
 }
@@ -1247,15 +1205,30 @@ async fn snapshot_for(st: &AppState, store: &Store) {
         return;
     }
     let mut syms: Vec<String> = positions.iter().map(|p| p.symbol.clone()).collect();
-    syms.push("EURUSD=X".into());
     syms.sort();
     syms.dedup();
-    let q = st.market.quotes(&syms).await;
-    let fx = q.get("EURUSD=X").map(|x| x.price).filter(|x| *x > 0.0);
+    let mut q = st.market.quotes(&syms).await;
+    // taux de change pour chaque devise rencontrée (comme le site) : EUR{X}=X, sinon cours Binance {X}EUR (paires cotées en BTC, ETH…)
+    let curs: std::collections::BTreeSet<String> = q
+        .values()
+        .map(|x| if x.currency == "GBp" { "GBP".to_string() } else { x.currency.clone() })
+        .filter(|c| c != "EUR" && (3..=5).contains(&c.len()) && c.chars().all(|ch| ch.is_ascii_uppercase()))
+        .collect();
+    let fx_syms: Vec<String> = curs.iter().flat_map(|c| [format!("EUR{c}=X"), format!("BINANCE:{c}EUR")]).collect();
+    if !fx_syms.is_empty() {
+        q.extend(st.market.quotes(&fx_syms).await);
+    }
+    let rate = |c: &str| -> Option<f64> {
+        if let Some(r) = q.get(&format!("EUR{c}=X")).map(|x| x.price).filter(|x| x.is_finite() && *x > 0.0) {
+            return Some(1.0 / r);
+        }
+        q.get(&format!("BINANCE:{c}EUR")).map(|x| x.price).filter(|x| x.is_finite() && *x > 0.0)
+    };
+    // montant dans la devise `cur` → euros (None si le taux est inconnu : on n'enregistre pas une valeur fausse)
     let to_eur = |v: f64, cur: &str| match cur {
         "EUR" => Some(v),
-        "USD" => fx.map(|f| v / f),
-        _ => None,
+        "GBp" => rate("GBP").map(|r| v / 100.0 * r),
+        c => rate(c).map(|r| v * r),
     };
     let (mut value, mut cost, mut cost_ok) = (0.0, 0.0, true);
     let mut missing = false;
@@ -1370,15 +1343,26 @@ async fn get_note(Extension(me): Extension<Me>, Query(q): Query<SymQ>) -> Json<V
 struct NoteBody {
     text: String,
 }
-async fn put_note(Extension(me): Extension<Me>, Query(q): Query<SymQ>, Json(b): Json<NoteBody>) -> Json<Value> {
+async fn put_note(Extension(me): Extension<Me>, Query(q): Query<SymQ>, Json(b): Json<NoteBody>) -> ApiResult {
+    let sym = clean::symbol(&q.symbol);
+    if sym.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "symbole invalide"));
+    }
     let mut d = me.store.data.write().await;
     if b.text.trim().is_empty() {
-        d.notes.remove(&q.symbol);
+        d.notes.remove(&sym);
     } else {
-        d.notes.insert(q.symbol, b.text.chars().take(20000).collect());
+        if !d.notes.contains_key(&sym) && d.notes.len() >= clean::MAX_NOTES {
+            return Err(err(StatusCode::BAD_REQUEST, "trop de notes"));
+        }
+        let prev = d.notes.insert(sym.clone(), b.text.chars().take(clean::MAX_NOTE_CHARS).collect());
+        if !clean::fits(&d) {
+            match prev { Some(p) => { d.notes.insert(sym, p); } None => { d.notes.remove(&sym); } }
+            return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "espace du compte plein"));
+        }
     }
     me.store.save(&mut d);
-    Json(json!({ "ok": true }))
+    Ok(Json(json!({ "ok": true })))
 }
 
 // -------------------------------------------------------------------- dessins
@@ -1390,15 +1374,29 @@ async fn get_drawings(Extension(me): Extension<Me>, Query(q): Query<SymQ>) -> Js
     let d = me.store.data.read().await;
     Json(d.drawings.get(&q.symbol).cloned().unwrap_or(json!([])))
 }
-async fn put_drawings(Extension(me): Extension<Me>, Query(q): Query<SymQ>, Json(v): Json<Value>) -> Json<Value> {
+async fn put_drawings(Extension(me): Extension<Me>, Query(q): Query<SymQ>, Json(v): Json<Value>) -> ApiResult {
+    let sym = clean::symbol(&q.symbol);
+    if sym.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "symbole invalide"));
+    }
     let mut d = me.store.data.write().await;
     if v.as_array().map(|a| a.is_empty()).unwrap_or(true) {
-        d.drawings.remove(&q.symbol);
+        d.drawings.remove(&sym);
     } else {
-        d.drawings.insert(q.symbol, v);
+        if !clean::drawing(&v) {
+            return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "dessins trop volumineux pour ce symbole"));
+        }
+        if !d.drawings.contains_key(&sym) && d.drawings.len() >= clean::MAX_DRAWINGS {
+            return Err(err(StatusCode::BAD_REQUEST, "trop de symboles avec des dessins"));
+        }
+        let prev = d.drawings.insert(sym.clone(), v);
+        if !clean::fits(&d) {
+            match prev { Some(p) => { d.drawings.insert(sym, p); } None => { d.drawings.remove(&sym); } }
+            return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "espace du compte plein"));
+        }
     }
     me.store.save(&mut d);
-    Json(json!({ "ok": true }))
+    Ok(Json(json!({ "ok": true })))
 }
 
 // -------------------------------------------------------------------- Telegram
@@ -1421,12 +1419,12 @@ async fn put_telegram(Extension(me): Extension<Me>, Json(p): Json<TgPut>) -> Jso
         let mut d = me.store.data.write().await;
         // format d'un jeton Telegram : chiffres, deux-points, lettres/chiffres/_/- (il est placé dans une adresse)
         if let Some(t) = p.token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
-            if t.len() <= 100 && t.contains(':') && t.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
+            if clean::telegram_token_ok(&t) {
                 d.telegram.token = t;
             }
         }
         if let Some(c) = p.chat_id.map(|c| c.trim().to_string()) {
-            if c.len() <= 32 && c.chars().all(|c| c.is_ascii_alphanumeric() || "-_@".contains(c)) {
+            if clean::telegram_chat_ok(&c) {
                 d.telegram.chat_id = c;
             }
         }

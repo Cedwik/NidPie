@@ -138,6 +138,10 @@ pub struct Market {
     mock: bool,
     candles_cache: Mutex<HashMap<String, (Instant, Arc<Candles>)>>,
     quotes_cache: Mutex<HashMap<String, (Instant, Quote)>>,
+    /// symboles introuvables récemment : pas redemandés pendant 10 minutes (protège contre l'IP bannie)
+    quotes_failed: Mutex<HashMap<String, Instant>>,
+    /// logos : nombre de téléchargements dans la minute en cours (route sans compte, donc limitée)
+    logo_budget: Mutex<(Instant, u32)>,
     /// (symbole, base, quote) des paires Binance actives
     binance_pairs: Mutex<Option<(Instant, Arc<Vec<(String, String, String)>>)>>,
 }
@@ -166,6 +170,8 @@ impl Market {
             mock,
             candles_cache: Mutex::new(HashMap::new()),
             quotes_cache: Mutex::new(HashMap::new()),
+            quotes_failed: Mutex::new(HashMap::new()),
+            logo_budget: Mutex::new((Instant::now(), 0)),
             binance_pairs: Mutex::new(None),
         }
     }
@@ -333,6 +339,11 @@ impl Market {
                 }
             }
         }
+        {
+            let failed = self.quotes_failed.lock().unwrap();
+            missing.retain(|s| failed.get(s).is_none_or(|t| t.elapsed() >= Duration::from_secs(600)));
+        }
+        missing.truncate(300); // au plus 300 symboles demandés d'un coup
         if missing.is_empty() {
             return out;
         }
@@ -348,11 +359,22 @@ impl Market {
                     fresh.extend(q);
                 }
             }
-            let futs = yah.iter().map(|s| async move { (s.to_string(), self.yahoo_quote(s).await) });
-            for (s, q) in futures_util::future::join_all(futs).await {
+            // par paquets de 8 requêtes Yahoo en parallèle au plus
+            let mut res = Vec::new();
+            for chunk in yah.chunks(8) {
+                res.extend(futures_util::future::join_all(chunk.iter().map(|s| async move { (s.to_string(), self.yahoo_quote(s).await) })).await);
+            }
+            for (s, q) in res {
                 if let Ok(q) = q {
                     fresh.insert(s, q);
                 }
+            }
+        }
+        if !self.mock {
+            let mut failed = self.quotes_failed.lock().unwrap();
+            failed.retain(|_, t| t.elapsed() < Duration::from_secs(600));
+            for s in missing.iter().filter(|s| !fresh.contains_key(*s)).take(5000) {
+                failed.insert(s.clone(), Instant::now());
             }
         }
         let mut cache = self.quotes_cache.lock().unwrap();
@@ -665,8 +687,35 @@ impl Market {
         if self.mock {
             return None;
         }
-        if std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) > 3000 {
+        // plafond sur les vrais logos seulement (les marqueurs « .none » ne bloquent pas le cache)
+        let (mut logos, mut nones) = (0usize, Vec::new());
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if e.path().extension().is_some_and(|x| x == "none") {
+                    nones.push(e.path());
+                } else {
+                    logos += 1;
+                }
+            }
+        }
+        if logos > 3000 {
             return None;
+        }
+        if nones.len() > 5000 {
+            for p in nones {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+        {
+            // au plus 200 téléchargements de logos par minute, toutes demandes confondues
+            let mut b = self.logo_budget.lock().unwrap();
+            if b.0.elapsed() >= Duration::from_secs(60) {
+                *b = (Instant::now(), 0);
+            }
+            if b.1 >= 200 {
+                return None;
+            }
+            b.1 += 1;
         }
         let urls: Vec<String> = if let Some(pair) = symbol.strip_prefix("BINANCE:") {
             let (base, _) = self.split_pair(&sanitize(pair)).await;

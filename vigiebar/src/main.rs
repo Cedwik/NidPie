@@ -112,6 +112,9 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).build())
         .timeout_global(Some(Duration::from_secs(10)))
+        // jamais de http, même au détour d'une redirection : le jeton ne doit pas circuler en clair
+        .https_only(true)
+        .max_redirects(0)
         .build()
         .new_agent()
 }
@@ -322,7 +325,7 @@ fn tr(fr: &str) -> String {
         "Revenir aux favoris" => "Back to favorites",
         "Remettre le bandeau en bas à droite" => "Move the bar back to the bottom right",
         "Serveur NidPie" => "NidPie server",
-        "L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420" => "Your server address on the Zima, for example http://192.168.1.50:8420",
+        "L'adresse de votre serveur sur le Zima, par exemple https://zima.tailxxxx.ts.net" => "Your server address on the Zima, for example https://zima.tailxxxx.ts.net",
         "Adresse" => "Address",
         "Code d'accès" => "Access code",
         "Identifiant" => "Username",
@@ -956,10 +959,10 @@ impl VigieApp {
 
     fn conn_tab(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new(tr("Serveur NidPie")).strong());
-        ui.label(RichText::new(tr("L'adresse de votre serveur sur le Zima, par exemple http://192.168.1.50:8420")).color(DIM).size(11.5));
+        ui.label(RichText::new(tr("L'adresse de votre serveur sur le Zima, par exemple https://zima.tailxxxx.ts.net")).color(DIM).size(11.5));
         egui::Grid::new("conn").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             ui.label(tr("Adresse"));
-            ui.add(egui::TextEdit::singleline(&mut self.f_url).desired_width(300.0).hint_text("http://192.168.1.50:8420"));
+            ui.add(egui::TextEdit::singleline(&mut self.f_url).desired_width(300.0).hint_text("https://zima.tailxxxx.ts.net"));
             ui.end_row();
             ui.label(tr("Identifiant"));
             ui.add(egui::TextEdit::singleline(&mut self.f_user).desired_width(150.0));
