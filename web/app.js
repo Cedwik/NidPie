@@ -2641,7 +2641,8 @@ async function addToWatchFrom(sym, name) {
 
 // ---------- portefeuilles virtuels : argent fictif pour s'entraîner, ou idées « si j'avais acheté »
 S.virt = []; S.virtSel = store.get('virt_sel', null);
-const virtSyms = () => [...new Set((S.virt || []).flatMap((p) => p.trades.map((x) => x.symbol)))];
+const virtSyms = () => [...new Set([...(S.virt || []).flatMap((p) => p.trades.map((x) => x.symbol)), ...Object.values(S.vw || {}).flatMap((w) => w.syms || [])])];
+const isWatchPf = (pf) => !!(pf && pf.addrs && pf.addrs.length);
 async function loadVirt() { try { S.virt = (await api('/virtuals')) || []; } catch {} }
 async function saveVirt() { try { S.virt = await api('/virtuals', { method: 'PUT', body: S.virt }); } catch (x) { toast(t(x.message), 'err'); } }
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -2662,24 +2663,96 @@ function virtCalc(pf) {   // positions (coût moyen), argent restant, gains réa
   const base = pf.cash != null ? pf.cash : spent;   // idées : rapporté à ce qui a été « investi »
   return { rows, cash: pf.cash != null ? cash : null, value, total: (pf.cash != null ? cash : 0) + value, gain, pct: base ? gain / base * 100 : 0, realized, spent };
 }
+// ---------- portefeuille d'une autre personne : adresses publiques lues en lecture seule
+const VW_PRESETS = [
+  { name: 'Satoshi Nakamoto', note: 'Bitcoin · adresse du bloc genèse', addr: '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa' },
+  { name: 'Vitalik Buterin', note: 'Ethereum · vitalik.eth', addr: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045' },
+  { name: 'Ethereum Foundation', note: 'Ethereum · portefeuille historique', addr: '0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe' },
+];
+S.vw = {};   // id -> { at, loading, items, errors, syms }
+const VW_TTL = 10 * 60 * 1000;
+async function loadWatch(pf, force = false) {
+  const cur = S.vw[pf.id];
+  if (cur && (cur.loading || (!force && Date.now() - cur.at < VW_TTL && cur.key === pf.addrs.join('|')))) return;
+  const w = S.vw[pf.id] = { ...(cur || {}), loading: true, key: pf.addrs.join('|') };
+  if (S.homePage === 'virt') renderHome();
+  const items = [], errors = [];
+  await Promise.all(pf.addrs.map(async (address) => {
+    try { const r = await api('/wallets/explore', { method: 'POST', body: { address } }); r.items.forEach((it) => items.push({ ...it, address })); (r.errors || []).forEach((e) => errors.push({ ...e, address })); }
+    catch (x) { errors.push({ address, error: x.message }); }
+  }));
+  const tickers = items.filter((it) => it.asset && it.balance > 0).map((it) => it.ticker);
+  await refreshQuotesFor(tickers);
+  const syms = (await Promise.all([...new Set(tickers)].map(exFindSym))).filter(Boolean).map((r) => r.symbol);
+  Object.assign(w, { at: Date.now(), loading: false, items, errors, syms });
+  renderHome();
+}
+function watchCalc(pf) {   // avoirs groupés par jeton, valeur en euros et variation du jour
+  const w = S.vw[pf.id];
+  if (!w || !w.items) return { rows: [], total: 0, day: 0, dayPct: 0, loading: !!w?.loading, errors: [] };
+  const by = {};
+  for (const it of w.items) {
+    if (!(it.balance > 0)) continue;
+    const k = it.asset ? it.ticker : it.label + '|' + it.chain;
+    const r = by[k] = by[k] || { ticker: it.ticker, label: it.label, chains: new Set(), qty: 0, asset: !!it.asset };
+    r.qty += it.balance; r.chains.add(CHAIN_NAME[it.chain] || it.chain);
+  }
+  let total = 0, day = 0;
+  const rows = Object.values(by).map((r) => {
+    const sym = r.asset ? (exKnownSym(r.ticker) || exSymCache[r.ticker]?.symbol) : null, q = sym && S.quotes[sym];
+    const v = q && isFinite(q.price) ? toEur(r.qty * q.price, q.currency) : null;
+    if (v != null) { total += v; if (isFinite(q.change_pct)) day += v - v / (1 + q.change_pct / 100); }
+    return { ...r, sym, q, v };
+  }).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
+  return { rows, total, day, dayPct: total - day ? day / (total - day) * 100 : 0, loading: w.loading, errors: w.errors || [] };
+}
+function renderWatchPf(pf) {
+  loadWatch(pf);
+  const c = watchCalc(pf), w = S.vw[pf.id];
+  const stats = `<div class="hd-stats">
+      <div><span>${esc(t('Valeur connue'))}</span><b>${w?.items ? esc(money(c.total, 2)) : '…'}</b></div>
+      <div><span>${esc(t("Aujourd'hui"))}</span><b class="${c.day >= 0 ? 'up' : 'down'}">${w?.items ? `${esc(moneySigned(c.day))} (${fmtPct(c.dayPct)})` : '…'}</b></div>
+      <div><span>${esc(t('Mis à jour'))}</span><b>${c.loading ? esc(t('lecture…')) : w?.at ? esc(new Date(w.at).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })) : '…'}</b></div>
+    </div>`;
+  const addrs = `<div class="vw-addrs">${pf.addrs.map((a) => `<span class="vw-addr mono" title="${esc(a)}">${esc(shortAddr(a))}<button class="btn tiny" data-hact="vw-copy" data-v="${esc(a)}" title="${esc(t('Copier'))}" aria-label="${esc(t('Copier'))}">⧉</button>${pf.addrs.length > 1 ? `<button class="btn tiny" data-hact="vw-rmaddr" data-v="${esc(a)}" title="${esc(t('Retirer'))}" aria-label="${esc(t('Retirer'))}">✕</button>` : ''}</span>`).join('')}</div>`;
+  const tools = `<div class="v-tools"><button class="btn" data-hact="vw-refresh" ${c.loading ? 'disabled' : ''}>${esc(t('Actualiser'))}</button><button class="btn" data-hact="vw-addaddr">＋ ${esc(t('Ajouter une adresse'))}</button>
+      <span class="v-sp"></span><button class="btn tiny" data-hact="v-rename">${esc(t('Renommer'))}</button><button class="btn tiny" data-hact="v-del">${esc(t('Supprimer'))}</button></div>`;
+  const table = `<div class="h-box hd-table v-table v-watch">
+      <div class="hd-row hd-th"><span>${esc(t('Actif'))}</span><span>${esc(t('Quantité'))}</span><span class="m-hide">${esc(t('Cours'))}</span><span>${esc(t('Valeur'))}</span><span class="m-hide">${esc(t('Jour'))}</span></div>
+      ${c.rows.map((r) => `<div class="hd-row" ${r.sym ? `data-sym="${esc(r.sym)}" role="button" tabindex="0"` : ''}>
+        <span class="w-sym">${logoHtml(r.sym || 'BINANCE:' + r.ticker + 'EUR')}<span class="hd-n"><b>${esc(r.asset ? r.ticker : t(r.label))}</b><small>${esc([...r.chains].join(', '))}</small></span></span>
+        <span class="mono">${esc(qtyTxt(r.qty))}</span>
+        <span class="mono m-hide">${r.q ? esc(fmt(r.q.price)) + ' ' + esc(r.q.currency || '') : '—'}</span>
+        <span class="mono">${r.v != null ? esc(money(r.v, 2)) : '—'}</span>
+        <span class="mono m-hide ${r.q && r.q.change_pct >= 0 ? 'up' : 'down'}">${r.q ? fmtPct(r.q.change_pct) : ''}</span></div>`).join('')}
+      ${c.rows.length ? '' : `<div class="h-empty">${esc(t(c.loading || !w?.items ? 'Lecture des adresses…' : 'Aucun avoir trouvé sur ces adresses.'))}</div>`}
+    </div>`;
+  const errs = c.errors.length ? `<p class="small down">⚠ ${c.errors.map((e) => esc(`${shortAddr(e.address)} · ${CHAIN_NAME[e.chain] || e.chain || ''} : ${t(e.error)}`)).join('<br>')}</p>` : '';
+  return stats + addrs + tools + table + errs + `<p class="small dim v-foot">${esc(t('Lecture seule des adresses publiques, mise à jour toutes les 10 minutes. Une personne peut avoir d\'autres adresses que celles-ci : la valeur affichée n\'est donc qu\'une partie de ce qu\'elle possède.'))}</p>`;
+}
 function virtBox() {
-  if (!S.virt.length) return `<div class="h-empty">${esc(t('Entraînez-vous avec de l\'argent fictif, ou notez « si j\'avais acheté… ».'))}<br><button class="btn tiny primary" data-hact="v-new" style="margin-top:8px">＋ ${esc(t('Créer'))}</button></div>`;
-  return S.virt.slice(0, 4).map((pf) => { const c = virtCalc(pf);
+  if (!S.virt.length) return `<div class="h-empty">${esc(t('Entraînez-vous avec de l\'argent fictif, notez « si j\'avais acheté… », ou suivez l\'adresse d\'une autre personne.'))}<br><button class="btn tiny primary" data-hact="v-new" style="margin-top:8px">＋ ${esc(t('Créer'))}</button></div>`;
+  return S.virt.slice(0, 4).map((pf) => {
+    if (isWatchPf(pf)) { loadWatch(pf); const c = watchCalc(pf), ok = !!S.vw[pf.id]?.items;
+      return `<div class="h-row" data-hact="v-open" data-v="${esc(pf.id)}" role="button" tabindex="0"><span class="w-sym"><b>${esc(pf.name)}</b> <small class="dim">◎</small></span><span class="mono">${ok ? esc(money(c.total, 0)) : '…'}</span><span class="${c.day >= 0 ? 'up' : 'down'} mono">${ok ? fmtPct(c.dayPct) : ''}</span></div>`; }
+    const c = virtCalc(pf);
     return `<div class="h-row" data-hact="v-open" data-v="${esc(pf.id)}" role="button" tabindex="0"><span class="w-sym"><b>${esc(pf.name)}</b></span><span class="mono pv">${esc(money(c.total, 0))}</span><span class="${c.gain >= 0 ? 'up' : 'down'} mono">${fmtPct(c.pct)}</span></div>`; }).join('');
 }
 function renderVirt(wrap, none) {
   const acts = `<div class="hd-acts"><button class="btn" data-hact="v-new">＋ ${esc(t('Nouveau portefeuille'))}</button></div>`;
-  const head = detailHead(t('Portefeuilles virtuels'), esc(t('Argent fictif et idées : rien ne touche à votre vrai portefeuille.')), acts);
+  const head = detailHead(t('Portefeuilles virtuels'), esc(t('Argent fictif, idées et adresses suivies : rien ne touche à votre vrai portefeuille.')), acts);
   if (!S.virt.length) {
     wrap(head + `<div class="h-box v-empty"><p>${esc(t('Deux façons de vous en servir :'))}</p>
       <ul><li><b>${esc(t('S\'entraîner'))}</b> : ${esc(t('partez avec une somme fictive (10 000 € par exemple), achetez et vendez au cours réel, et voyez ce que vous auriez gagné ou perdu.'))}</li>
-      <li><b>${esc(t('Suivre une idée'))}</b> : ${esc(t('notez « si j\'avais acheté telle crypto à telle date » : NidPie retrouve le cours de ce jour-là et suit l\'évolution.'))}</li></ul>
+      <li><b>${esc(t('Suivre une idée'))}</b> : ${esc(t('notez « si j\'avais acheté telle crypto à telle date » : NidPie retrouve le cours de ce jour-là et suit l\'évolution.'))}</li>
+      <li><b>${esc(t('Suivre une autre personne'))}</b> : ${esc(t('collez une adresse publique (Satoshi, Vitalik…) et voyez ce qu\'elle contient, en lecture seule.'))}</li></ul>
       <button class="btn primary" data-hact="v-new">＋ ${esc(t('Créer mon premier portefeuille virtuel'))}</button></div>`);
     return;
   }
   const pf = S.virt.find((p) => p.id === S.virtSel) || S.virt[0]; S.virtSel = pf.id;
-  const c = virtCalc(pf);
   const tabs = `<div class="seg v-tabs">${S.virt.map((p) => `<button data-hact="v-open" data-v="${esc(p.id)}" class="${p.id === pf.id ? 'active' : ''}">${esc(p.name)}</button>`).join('')}</div>`;
+  if (isWatchPf(pf)) return wrap(head + tabs + renderWatchPf(pf));
+  const c = virtCalc(pf);
   const stats = `<div class="hd-stats">
       <div><span>${esc(t('Valeur totale'))}</span><b class="pv">${esc(money(c.total, 2))}</b></div>
       ${c.cash != null ? `<div><span>${esc(t('Argent fictif restant'))}</span><b class="pv">${esc(money(c.cash, 2))}</b></div>` : `<div><span>${esc(t('« Investi »'))}</span><b class="pv">${esc(money(c.spent, 2))}</b></div>`}
@@ -2713,6 +2786,18 @@ async function virtAction(a, v) {
   if (a === 'v-open') { S.virtSel = v; store.set('virt_sel', v); if (S.homePage !== 'virt') return openDetail('virt'); return renderHome(); }
   if (a === 'v-new') return openVNew();
   if (!pf) return;
+  if (a === 'vw-refresh') return loadWatch(pf, true);
+  if (a === 'vw-copy') { try { await navigator.clipboard.writeText(v); toast(t('Adresse copiée')); } catch {} return; }
+  if (a === 'vw-addaddr') {
+    if (pf.addrs.length >= 10) { toast(t('10 adresses au maximum'), 'err'); return; }
+    const n = (prompt(t('Adresse publique à ajouter :')) || '').trim(); if (!n) return;
+    if (pf.addrs.includes(n)) { toast(t('Cette adresse est déjà suivie')); return; }
+    const before = pf.addrs.length; pf.addrs = [...pf.addrs, n]; await saveVirt();
+    const now = S.virt.find((p) => p.id === pf.id);
+    if (!now || now.addrs.length === before) { toast(t('Adresse non reconnue'), 'err'); return renderHome(); }
+    return loadWatch(now, true);
+  }
+  if (a === 'vw-rmaddr') { pf.addrs = pf.addrs.filter((x) => x !== v); await saveVirt(); const now = S.virt.find((p) => p.id === pf.id); return now ? loadWatch(now, true) : renderHome(); }
   if (a === 'v-buy') return openVTrade('buy');
   if (a === 'v-idea') return openVTrade('buy', null, true);
   if (a === 'v-sell') return openVTrade('sell', v);
@@ -2726,14 +2811,41 @@ async function virtAction(a, v) {
 // nouveau portefeuille
 function openVNew() {
   $('#vnName').value = S.virt.length ? '' : t('Entraînement'); $('#vnCash').value = '10000';
-  $('#vnForm').querySelector('input[value="cash"]').checked = true; $('#vnCashRow').hidden = false;
+  $('#vnForm').querySelector('input[value="cash"]').checked = true; $('#vnAddr').value = ''; $('#vnErr').textContent = '';
+  $('#vnPresets').innerHTML = VW_PRESETS.map((p, i) => `<button type="button" data-vwp="${i}"><b>${esc(p.name)}</b><small>${esc(t(p.note))}</small></button>`).join('');
+  vnType();
   $('#vnDlg').showModal(); $('#vnName').focus();
 }
-$('#vnForm').addEventListener('change', () => { $('#vnCashRow').hidden = $('#vnForm').querySelector('input[name="vnType"]:checked').value !== 'cash'; });
+function vnType() {
+  const ty = $('#vnForm').querySelector('input[name="vnType"]:checked').value;
+  $('#vnCashRow').hidden = ty !== 'cash'; $('#vnAddrRow').hidden = ty !== 'watch';
+}
+$('#vnForm').addEventListener('change', vnType);
+$('#vnPresets').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-vwp]'); if (!b) return;
+  const p = VW_PRESETS[+b.dataset.vwp]; if (!p) return;
+  $('#vnAddr').value = p.addr; $('#vnName').value = p.name; $('#vnErr').textContent = '';
+  $$('#vnPresets button').forEach((x) => x.classList.toggle('active', x === b));
+});
 $('#vnForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (S.virt.length >= 20) { toast(t('20 portefeuilles virtuels au maximum'), 'err'); return; }
-  const idea = $('#vnForm').querySelector('input[name="vnType"]:checked').value !== 'cash';
+  const ty = $('#vnForm').querySelector('input[name="vnType"]:checked').value;
+  if (ty === 'watch') {
+    const addr = $('#vnAddr').value.trim();
+    if (!addr) { $('#vnErr').textContent = t('Collez une adresse.'); $('#vnAddr').focus(); return; }
+    const id = uid().replace(/[^a-z0-9]/gi, '');
+    S.virt.push({ id, name: $('#vnName').value.trim() || t('Adresse suivie'), cash: null, created: todayStr(), trades: [], addrs: [addr] });
+    await saveVirt();
+    if (!isWatchPf(S.virt.find((p) => p.id === id))) {   // le serveur a refusé l'adresse
+      S.virt = S.virt.filter((p) => p.id !== id); await saveVirt();
+      $('#vnErr').textContent = t('Adresse non reconnue. Réseaux pris en charge : Bitcoin, Ethereum et compatibles, Solana, NEAR, Polkadot, Bittensor, et d\'autres.'); return;
+    }
+    S.virtSel = id; store.set('virt_sel', id); $('#vnDlg').close();
+    if (S.homePage !== 'virt' || $('#home').hidden) { showHome(true); openDetail('virt'); } else renderHome();
+    return;
+  }
+  const idea = ty !== 'cash';
   const cash = parseFloat(String($('#vnCash').value).replace(',', '.').replace(/\s/g, ''));
   if (!idea && !(cash > 0)) { $('#vnCash').focus(); return; }
   const id = uid().replace(/[^a-z0-9]/gi, '');
@@ -3340,7 +3452,7 @@ document.addEventListener('drop', (e) => {
 });
 
 async function detailAction(a, v) {
-  if (a.startsWith('v-')) return virtAction(a, v);
+  if (a.startsWith('v-') || a.startsWith('vw-')) return virtAction(a, v);
   if (a === 'mov-src') { const [d, k] = v.split(':'); store.set('mov_src_' + d, k); if (k !== 'watch' && !S.movers) loadMovers(); return renderHome(); }
   if (a === 'mkt-dir') { store.set('mkt_dir', v); return renderHome(); }
   if (a === 'mov-add') { const b = document.querySelector(`[data-hact="mov-add"][data-v="${CSS.escape(v)}"]`); return addToWatchFrom(v, b?.dataset.n); }

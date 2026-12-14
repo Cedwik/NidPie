@@ -158,6 +158,9 @@ pub struct VirtualPf {
     pub created: String,
     #[serde(default)]
     pub trades: Vec<VTrade>,
+    /// adresses publiques suivies en lecture seule (portefeuille d'une autre personne)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addrs: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -219,6 +222,15 @@ impl VirtualPf {
                 (!t.symbol.is_empty() && t.qty > 0.0).then_some(t)
             })
             .take(2000)
+            .collect();
+        // seulement des adresses reconnues par un réseau connu, sans doublon, 10 au plus
+        let mut seen = std::collections::HashSet::new();
+        self.addrs = self
+            .addrs
+            .into_iter()
+            .map(|a| a.trim().to_string())
+            .filter(|a| a.len() <= 120 && !crate::wallets::detect(a).is_empty() && seen.insert(a.clone()))
+            .take(10)
             .collect();
         Some(self)
     }
@@ -458,5 +470,20 @@ mod virtuels {
         assert_eq!(v.trades[0].symbol, "BINANCE:BTCEURscript");
         assert_eq!(v.trades[0].date, "2026-12-01");
         assert!(VirtualPf { id: "../../etc".into(), ..Default::default() }.sanitize().is_none());
+        // adresses suivies : seules les adresses valides restent, sans doublon
+        let w = VirtualPf {
+            id: "w1".into(),
+            addrs: vec![
+                "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa".into(),
+                " 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa ".into(),
+                "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045".into(),
+                "http://127.0.0.1:8420/x".into(),
+                "<script>".into(),
+            ],
+            ..Default::default()
+        }
+        .sanitize()
+        .unwrap();
+        assert_eq!(w.addrs.len(), 2);
     }
 }

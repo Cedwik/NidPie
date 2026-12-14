@@ -250,8 +250,16 @@
     <div class="vn-types">
       <label class="vn-type"><input type="radio" name="vnType" value="cash" checked><span class="vn-ic" aria-hidden="true">€</span><b>Argent fictif</b><small>Une somme de départ, à ne pas dépasser.</small></label>
       <label class="vn-type"><input type="radio" name="vnType" value="idea"><span class="vn-ic" aria-hidden="true">✦</span><b>Idées</b><small>« Si j'avais acheté… », sans limite d'argent.</small></label>
+      <label class="vn-type"><input type="radio" name="vnType" value="watch"><span class="vn-ic" aria-hidden="true">◎</span><b>Une autre personne</b><small>Suivre une adresse publique, en lecture seule.</small></label>
     </div>
     <label id="vnCashRow">Somme de départ (€)<input id="vnCash" inputmode="decimal" value="10000"></label>
+    <div id="vnAddrRow" hidden>
+      <label>Adresse publique<input id="vnAddr" spellcheck="false" autocomplete="off" placeholder="bc1…, 0x…, adresse Solana, NEAR…"></label>
+      <div class="small dim">Exemples connus :</div>
+      <div class="vn-presets" id="vnPresets"></div>
+      <p class="small dim">Seules les adresses publiques sont lues ; rien n'est signé ni envoyé. Une personne peut avoir bien d'autres adresses : vous ne voyez que celle-ci.</p>
+      <div class="err small" id="vnErr"></div>
+    </div>
     <div class="row end"><button class="btn ghost" type="button" data-close>Annuler</button><button class="btn primary" type="submit">Créer</button></div>
   </form>
 </dialog>

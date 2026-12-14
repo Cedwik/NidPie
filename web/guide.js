@@ -106,6 +106,7 @@ window.NIDPIE_GUIDE = {
         <li><b>Argent fictif</b> : partez d'une somme (10 000 € par défaut). <b>Acheter</b> et <b>Vendre</b> se font au cours réel du moment ; on ne peut pas dépenser plus que ce qui reste.</li>
         <li><b>Si j'avais acheté…</b> : choisissez une date passée, NidPie retrouve le cours de clôture de ce jour-là et suit l'évolution depuis.</li>
         <li><b>Idées, sans limite</b> : un portefeuille sans somme de départ, pour noter des idées sans compter l'argent ; le gain est rapporté à ce que vous auriez « investi ».</li>
+        <li><b>Une autre personne</b> : collez une adresse publique (exemples proposés : Satoshi Nakamoto, Vitalik Buterin, Ethereum Foundation) et NidPie affiche ce qu'elle contient, sa valeur et la variation du jour. Lecture seule, mise à jour toutes les 10 minutes ; jusqu'à 10 adresses par portefeuille. Une personne peut avoir d'autres adresses : on ne voit que celles ajoutées.</li>
         <li>Plusieurs portefeuilles possibles (onglets), à renommer, remettre à zéro ou supprimer ; chaque opération de l'historique se supprime avec ✕, et « Annuler » rattrape une erreur.</li>
       </ul>` },
     { id: 'plats', icon: '🗂', title: 'Mes plateformes', body: `
@@ -271,6 +272,7 @@ window.NIDPIE_GUIDE = {
         <li><b>Fake money</b>: start with an amount (€10,000 by default). <b>Buy</b> and <b>Sell</b> use the live price; you can't spend more than what's left.</li>
         <li><b>What if I had bought…</b>: pick a past date, NidPie finds that day's closing price and tracks it since.</li>
         <li><b>Ideas, no limit</b>: a portfolio with no starting amount, to note ideas without counting money; the gain is measured against what you would have "invested".</li>
+        <li><b>Someone else</b>: paste a public address (suggested examples: Satoshi Nakamoto, Vitalik Buterin, Ethereum Foundation) and NidPie shows what it holds, its value and today's change. Read-only, refreshed every 10 minutes; up to 10 addresses per portfolio. A person may own other addresses: you only see the ones added.</li>
         <li>Several portfolios (tabs), to rename, reset or delete; each trade in the history can be removed with ✕, and "Undo" fixes a mistake.</li>
       </ul>` },
     { id: 'plats', icon: '🗂', title: 'My platforms', body: `

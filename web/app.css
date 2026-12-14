@@ -878,7 +878,7 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .v-foot { margin-top: 10px; }
 .v-empty { padding: 16px 18px; line-height: 1.55; }
 .v-empty ul { margin: 6px 0 14px; padding-left: 18px; }
-.vn-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 14px; }
+.vn-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 14px; }
 #vnForm .vn-type { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; padding: 14px 14px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; background: var(--bg); transition: border-color .15s, background .15s; }
 #vnForm .vn-type input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 #vnForm .vn-type b { font-size: 14px; color: var(--text); }
@@ -932,3 +932,13 @@ body.privacy .pv { filter: blur(7px); user-select: none; transition: filter .15s
 .http-warn button { border: 0; background: none; color: var(--dim); cursor: pointer; font-size: 13px; padding: 2px 6px; line-height: 1; min-width: 28px; min-height: 24px; }
 .http-warn button:hover { color: var(--text); }
 .ver-badge .vb-d { color: var(--dim); }
+
+@media (max-width: 560px) { .vn-types { grid-template-columns: 1fr; } }
+.vn-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.vn-presets button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 12px; cursor: pointer; min-height: 40px; }
+.vn-presets button small { color: var(--dim); font-size: 11px; }
+.vn-presets button:hover, .vn-presets button.active { border-color: var(--accent); }
+.vw-addrs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.vw-addr { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 14px; font-size: 12px; background: var(--panel); }
+.vw-addr .btn.tiny { padding: 0 6px; min-height: 22px; }
+.v-table.v-watch { --cols: minmax(150px, 2fr) 1fr 1fr 1fr .8fr; --mcols: minmax(0, 1fr) 90px 64px; }
