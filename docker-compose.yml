@@ -3,7 +3,7 @@
 name: vigie
 services:
   vigie:
-    image: ghcr.io/cedwik/vigie:latest
+    image: ghcr.io/cedwik/nidpie:latest
     container_name: vigie
     restart: unless-stopped
     security_opt:

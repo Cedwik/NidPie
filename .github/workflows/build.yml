@@ -116,8 +116,11 @@ jobs:
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
-          # nom d'image gardé tel quel après le renommage du dépôt : le Zima (Watchtower) continue de suivre ghcr.io/cedwik/vigie
-          images: ghcr.io/cedwik/vigie
+          # nouveau nom : ghcr.io/cedwik/nidpie. Transition : l'ancien nom ghcr.io/cedwik/vigie reçoit encore les mêmes images
+          # tant que le Zima ne suit pas le nouveau (à retirer ensuite, avec le paquet vigie)
+          images: |
+            ghcr.io/cedwik/nidpie
+            ghcr.io/cedwik/vigie
           tags: |
             type=raw,value=latest
             type=raw,value=build-${{ github.run_number }}
