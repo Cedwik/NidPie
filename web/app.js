@@ -227,7 +227,7 @@ function initChart() {
   readTheme();
   chart = LWC.createChart($('#chart'), {
     autoSize: true,
-    layout: { background: { type: 'solid', color: T.bg }, textColor: T.dim, fontFamily: 'Inter, Segoe UI, system-ui, sans-serif', fontSize: 11, attributionLogo: true },
+    layout: { background: { type: 'solid', color: T.bg }, textColor: T.dim, fontFamily: 'Inter, Segoe UI, system-ui, sans-serif', fontSize: 11, attributionLogo: false /* crédit TradingView affiché dans « À propos » et en bas de l'accueil, comme le demande la licence */ },
     grid: { vertLines: { color: T.sep }, horzLines: { color: T.sep } },
     crosshair: { mode: LWC.CrosshairMode.Normal, vertLine: { color: T.faint, labelBackgroundColor: T.line_strong }, horzLine: { color: T.faint, labelBackgroundColor: T.line_strong } },
     rightPriceScale: { borderColor: T.line },
