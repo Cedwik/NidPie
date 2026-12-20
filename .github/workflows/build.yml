@@ -37,6 +37,8 @@ jobs:
         with:
           name: NidPieBar
           path: NidPieBar.exe
+          # simple passage vers la publication : la version définitive est dans les Releases
+          retention-days: 1
 
   android:
     name: NidPie.apk (Android)
@@ -69,9 +71,14 @@ jobs:
         with:
           name: VigieAndroid
           path: android/build/NidPie.apk
+          # simple passage vers la publication : la version définitive est dans les Releases
+          retention-days: 1
 
   docker:
     name: Image Docker (serveur + site)
+    env:
+      # pas de fichier de compte-rendu de construction gardé en stockage
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
     needs: [windows, android]
     # le serveur est publié même si l'appli Android n'a pas pu être signée
     if: ${{ !cancelled() && needs.windows.result == 'success' }}
