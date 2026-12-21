@@ -26,13 +26,19 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: vigiebar
+          workspaces: nidpiebar
       - name: Compilation
-        working-directory: vigiebar
-        run: cargo build --release --locked
+        working-directory: nidpiebar
+        shell: pwsh
+        env:
+          NIDPIEBAR_VERSION: ${{ github.run_number }}
+        run: |
+          # date et heure de Bruxelles, affichées dans le pied de la fenêtre
+          $env:NIDPIEBAR_DATE = [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Romance Standard Time').ToString("dd/MM/yyyy HH:mm")
+          cargo build --release --locked
       - name: Préparation
         shell: pwsh
-        run: Copy-Item vigiebar/target/release/vigiebar.exe NidPieBar.exe
+        run: Copy-Item nidpiebar/target/release/nidpiebar.exe NidPieBar.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: NidPieBar

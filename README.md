@@ -143,5 +143,5 @@ Voir [SECURITE.md](SECURITE.md). En bref : n'ouvrez pas le port 8420 sur votre b
 |---|---|
 | `server/` | Serveur Rust (axum) : API, stockage, alarmes, Telegram |
 | `web/` | Site (HTML/JS + Lightweight Charts de TradingView, licence Apache 2.0) |
-| `vigiebar/` | Application Windows Rust (egui + tray-icon) |
+| `nidpiebar/` | Application Windows Rust (egui + tray-icon) |
 | `Dockerfile`, `docker-compose.yml` | Installation sur le ZimaOS |

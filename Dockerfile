@@ -11,10 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc-mingw-w64-x
  && rustup target add x86_64-pc-windows-gnu
 ENV CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 WORKDIR /src
-COPY vigiebar/ ./
+COPY nidpiebar/ ./
 # Si la compilation Windows échoue, le serveur s'installe quand même (le détail est mis dans downloads/)
 RUN mkdir -p /out && (cargo build --release --target x86_64-pc-windows-gnu > /out/build-windows.log 2>&1 \
-      && cp target/x86_64-pc-windows-gnu/release/vigiebar.exe /out/NidPieBar.exe && rm /out/build-windows.log \
+      && cp target/x86_64-pc-windows-gnu/release/nidpiebar.exe /out/NidPieBar.exe && rm /out/build-windows.log \
       || echo "La compilation de NidPieBar.exe a échoué, voir build-windows.log")
 
 # ---------------------------------------------------------------- 3) image finale
