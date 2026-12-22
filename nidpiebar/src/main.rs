@@ -447,6 +447,9 @@ fn tr(fr: &str) -> String {
         "atteinte" => "reached",
         "Active" => "Active",
         "Déclenchée" => "Triggered",
+        "Favoris" => "Favourites",
+        "Favori précédent" => "Previous favourite",
+        "Favori suivant" => "Next favourite",
         "Masquer le bandeau" => "Hide the price bar",
         "Taille" => "Size",
         "Compact" => "Compact",
@@ -682,6 +685,9 @@ struct NidPieApp {
     reveal: u8,
     /// la fenêtre des réglages doit passer au premier plan (double-clic sur le bandeau, menu de l'icône)
     panel_focus: bool,
+    /// favori montré dans la carte, et depuis quand
+    fav_index: usize,
+    fav_since: Instant,
     stable_frames: u32,
     last_pos_check: Instant,
     // formulaires
@@ -750,6 +756,8 @@ impl NidPieApp {
             placed: false,
             reveal: 0,
             panel_focus: false,
+            fav_index: 0,
+            fav_since: Instant::now(),
             stable_frames: 0,
             last_pos_check: Instant::now(),
             pinned: false,
@@ -1166,7 +1174,7 @@ impl NidPieApp {
         ui.advance_cursor_after_rect(rect);
     }
 
-    /// Les trois cartes du haut et la rangée des favoris, communes aux trois écrans.
+    /// Les quatre cartes du haut, communes aux trois écrans ; la troisième fait défiler les favoris.
     fn summary_cards(&mut self, ui: &mut egui::Ui) {
         let c = self.cfg.lock().unwrap().clone();
         let (active, total, recent, last, favs, connected, status) = {
@@ -1191,10 +1199,17 @@ impl NidPieApp {
             (s.alarms.iter().filter(|a| a.active).count(), s.alarms.len(), recent.len(), last, favs, s.connected, s.status.clone())
         };
         let host = base(&c).trim_start_matches("https://").trim_start_matches("http://").to_string();
-        let w = ((ui.available_width() - 2.0 * 12.0) / 3.0).max(120.0);
+        let w = ((ui.available_width() - 3.0 * 12.0) / 4.0).max(120.0);
+        // la carte des favoris passe au suivant toutes les 5 secondes
+        let n = favs.len();
+        if n > 0 && self.fav_since.elapsed() >= FAV_EVERY {
+            self.fav_index = (self.fav_index + 1) % n;
+            self.fav_since = Instant::now();
+        }
+        self.fav_index = if n == 0 { 0 } else { self.fav_index % n };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            card(ui, w, FILET, tr("Alarmes actives"), &active.to_string(), BLEU, &if en() { format!("of {total} saved") } else { format!("sur {total} enregistrée(s)") }, DIM);
+            let _ = card(ui, w, FILET, tr("Alarmes actives"), &active.to_string(), BLEU, &if en() { format!("of {total} saved") } else { format!("sur {total} enregistrée(s)") }, DIM);
             card(
                 ui,
                 w,
@@ -1205,13 +1220,32 @@ impl NidPieApp {
                 &last.unwrap_or_else(|| tr("aucune")),
                 DIM,
             );
+            let r = match favs.get(self.fav_index) {
+                Some((name, Some(q))) => {
+                    let col = if q.change_pct >= 0.0 { UP } else { DOWN };
+                    card(ui, w, FILET, name.clone(), &format!("{} {}", fmt_price(q.price), cur(&q.currency)), col, &format!("{:+.2} % {}", q.change_pct, tr("aujourd'hui")).replace('.', ","), col)
+                }
+                Some((name, None)) => card(ui, w, FILET, name.clone(), "…", MOYEN, &tr("Chargement…"), DIM),
+                None => card(ui, w, FILET, tr("Favoris"), "—", MOYEN, &tr("aucun symbole"), DIM),
+            };
+            if n > 1 {
+                // souris sur la carte : le défilement attend
+                if ui.rect_contains_pointer(r) {
+                    self.fav_since = Instant::now();
+                }
+                let y = r.max.y - 18.0;
+                let b = |x: f32| egui::Rect::from_center_size(egui::pos2(x, y), egui::vec2(22.0, 22.0));
+                if arrow(ui, b(r.max.x - 42.0), false, tr("Favori précédent")) {
+                    self.fav_index = (self.fav_index + n - 1) % n;
+                }
+                if arrow(ui, b(r.max.x - 18.0), true, tr("Favori suivant")) {
+                    self.fav_index = (self.fav_index + 1) % n;
+                }
+            }
             let (txt, col) = if connected { (tr("Connecté"), UP) } else if c.server_url.is_empty() { (tr("À configurer"), ACCENT) } else { (tr("Injoignable"), DOWN) };
             let note = if host.is_empty() { status } else { host };
             card_dot(ui, w, tr("Serveur"), &txt, col, &note);
         });
-        if !favs.is_empty() {
-            fav_tiles(ui, &favs);
-        }
     }
 
     fn alarms_tab(&mut self, ui: &mut egui::Ui) {
@@ -1530,9 +1564,12 @@ fn version_text() -> String {
     }
 }
 
+/// Durée d'affichage d'un favori avant de passer au suivant.
+const FAV_EVERY: Duration = Duration::from_secs(5);
+
 /// Carte de résumé : titre, grande valeur, petite note.
 #[allow(clippy::too_many_arguments)]
-fn card(ui: &mut egui::Ui, w: f32, border: Color32, title: String, value: &str, vcol: Color32, note: &str, ncol: Color32) {
+fn card(ui: &mut egui::Ui, w: f32, border: Color32, title: String, value: &str, vcol: Color32, note: &str, ncol: Color32) -> egui::Rect {
     egui::Frame::new().fill(SURFACE).stroke(egui::Stroke::new(1.0, border)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
         ui.set_width(w - 34.0);
         ui.set_height(70.0);
@@ -1542,7 +1579,7 @@ fn card(ui: &mut egui::Ui, w: f32, border: Color32, title: String, value: &str, 
         ui.label(RichText::new(value).color(vcol).size(24.0).family(gras()));
         ui.add(egui::Label::new(RichText::new(note).color(ncol).size(12.0)).truncate());
         });
-    });
+    }).response.rect
 }
 
 fn card_dot(ui: &mut egui::Ui, w: f32, title: String, value: &str, vcol: Color32, note: &str) {
@@ -1562,39 +1599,17 @@ fn card_dot(ui: &mut egui::Ui, w: f32, title: String, value: &str, vcol: Color32
     });
 }
 
-/// Une tuile par favori, de même largeur, sur autant de lignes qu'il faut (deux visibles, le haut de la troisième dépasse pour inviter à faire défiler).
-fn fav_tiles(ui: &mut egui::Ui, favs: &[(String, Option<Quote>)]) {
-    const GAP: f32 = 8.0;
-    const H: f32 = 46.0;
-    let total = ui.available_width();
-    let fit = ((total + GAP) / (150.0 + GAP)).floor().max(1.0) as usize;
-    // peu de favoris : ils se partagent toute la largeur
-    let cols = fit.min(favs.len().max(1));
-    let rows = favs.len().div_ceil(cols);
-    let shown = rows.min(2) as f32;
-    let scroll = if rows > 2 { 12.0 } else { 0.0 };
-    let w = (total - scroll - GAP * (cols as f32 - 1.0)) / cols as f32;
-    egui::ScrollArea::vertical().id_salt("favoris").max_height(shown * H + (shown - 1.0) * GAP + if rows > 2 { GAP + 16.0 } else { 0.0 }).auto_shrink([false, true]).show(ui, |ui| {
-        let (area, _) = ui.allocate_exact_size(egui::vec2(total - scroll, rows as f32 * H + (rows as f32 - 1.0) * GAP), egui::Sense::hover());
-        for (i, (name, q)) in favs.iter().enumerate() {
-            let min = area.min + egui::vec2((i % cols) as f32 * (w + GAP), (i / cols) as f32 * (H + GAP));
-            let r = egui::Rect::from_min_size(min, egui::vec2(w, H));
-            let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
-            p.rect_filled(r, 4.0, SURFACE);
-            p.rect_stroke(r, 4.0, egui::Stroke::new(1.0, FILET), egui::StrokeKind::Inside);
-            let (top, bottom, x0, x1) = (r.min.y + 14.0, r.max.y - 14.0, r.min.x + 10.0, r.max.x - 10.0);
-            let (price, pct, col) = match q {
-                Some(q) => (format!("{} {}", fmt_price(q.price), cur(&q.currency)), format!("{:+.2} %", q.change_pct).replace('.', ","), if q.change_pct >= 0.0 { UP } else { DOWN }),
-                None => ("…".to_string(), String::new(), DIM),
-            };
-            p.text(egui::pos2(x0, bottom), egui::Align2::LEFT_CENTER, price, egui::FontId::new(14.0, gras()), TXT);
-            let pr = p.text(egui::pos2(x1, top), egui::Align2::RIGHT_CENTER, pct, egui::FontId::proportional(12.0), col);
-            // nom coupé avant le pourcentage s'il est long ; nom complet au survol
-            let np = p.with_clip_rect(egui::Rect::from_min_max(r.min, egui::pos2(pr.min.x - 6.0, r.max.y)).intersect(ui.clip_rect()));
-            np.text(egui::pos2(x0, top), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.0), MOYEN);
-            ui.interact(r, ui.scope_id().with(("favori", i)), egui::Sense::hover()).on_hover_text(name);
-        }
-    });
+/// Petite flèche dessinée (gauche ou droite) ; renvoie vrai si on a cliqué.
+fn arrow(ui: &egui::Ui, r: egui::Rect, right: bool, hint: String) -> bool {
+    let resp = ui.interact(r, ui.scope_id().with(("fleche", right)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint);
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 3.0, SURVOL);
+    }
+    let (c, d) = (r.center(), if right { 1.0 } else { -1.0 });
+    let st = egui::Stroke::new(1.6, if resp.hovered() { TXT } else { DIM });
+    ui.painter().line_segment([c + egui::vec2(-2.0 * d, -4.5), c + egui::vec2(2.5 * d, 0.0)], st);
+    ui.painter().line_segment([c + egui::vec2(2.5 * d, 0.0), c + egui::vec2(-2.0 * d, 4.5)], st);
+    resp.clicked()
 }
 
 /// Un champ avec son libellé au-dessus.
@@ -1968,6 +1983,29 @@ mod tests {
         frame2(vec![btn(60.0, false)]);
         frame2(vec![]);
         assert!(app.panel_open);
+        // carte des favoris : les flèches passent au suivant et au précédent
+        for _ in 0..100 {
+            if app.sh.lock().unwrap().watch.len() > 1 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let panneau = |app: &mut NidPieApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 620.0))), events, ..Default::default() };
+            ctx.run_ui(input, |ui| app.panel_ui(ui)).textures_delta.clear();
+        };
+        let clic = |app: &mut NidPieApp, x: f32| {
+            let pos = egui::pos2(x, 180.0);
+            let b = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            panneau(app, vec![egui::Event::PointerMoved(pos)]);
+            panneau(app, vec![]);
+            panneau(app, vec![b(true)]);
+            panneau(app, vec![b(false)]);
+            app.fav_index
+        };
+        let depart = clic(&mut app, 300.0);
+        assert_eq!(clic(&mut app, 689.0), depart + 1, "flèche suivant");
+        assert_eq!(clic(&mut app, 665.0), depart, "flèche précédent");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
