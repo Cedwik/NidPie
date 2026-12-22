@@ -27,9 +27,9 @@ New-Item -ItemType Directory -Force $Sortie | Out-Null
 $cfg = Join-Path $env:RUNNER_TEMP "npb-essai"
 if (-not $env:RUNNER_TEMP) { $cfg = Join-Path $env:TEMP "npb-essai" }
 Remove-Item -Recurse -Force $cfg -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force "$cfg\NidPieBar" | Out-Null
-'{"server_url":"http://192.168.1.2:8420","code":"","bar_visible":true}' | Set-Content "$cfg\NidPieBar\config.json" -Encoding utf8
-$env:APPDATA = $cfg; $env:NIDPIEBAR_DEMO = "1"; $env:NIDPIEBAR_NOTRAY = "1"
+New-Item -ItemType Directory -Force $cfg | Out-Null
+[IO.File]::WriteAllText("$cfg\config.json", '{"server_url":"http://192.168.1.2:8420","code":"","bar_visible":true}')
+$env:NIDPIEBAR_CONFIG_DIR = $cfg; $env:NIDPIEBAR_DEMO = "1"; $env:NIDPIEBAR_NOTRAY = "1"
 
 function Photo($nom) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -56,17 +56,18 @@ try {
   Start-Sleep -Seconds 5
   $b = Bandeau $p; Photo "3-compact"
   Verifie ($null -ne $b) "le bandeau est visible"
+  Verifie ($null -eq (Reglages $p)) "la fenêtre des réglages est fermée au départ"
   if ($null -eq $b) { throw "pas de bandeau" }
   Write-Host ("  bandeau compact : {0} x {1} en ({2}, {3})" -f $b.L, $b.Ht, $b.X, $b.Y)
   $compact = $b
 
   # --- la taille de la fenêtre suit le réglage
-  "grand" | Set-Content "$cfg\NidPieBar\taille.txt"; Start-Sleep -Seconds 4
+  [IO.File]::WriteAllText("$cfg\taille.txt", "grand"); Start-Sleep -Seconds 4
   $g = Bandeau $p; Photo "4-grand"
   Write-Host ("  bandeau grand   : {0} x {1}" -f $g.L, $g.Ht)
   Verifie ($g.L -gt $compact.L + 30) "grand est plus long que compact"
   Verifie ($g.Ht -gt $compact.Ht) "grand est plus haut que compact"
-  "compact" | Set-Content "$cfg\NidPieBar\taille.txt"; Start-Sleep -Seconds 4
+  [IO.File]::WriteAllText("$cfg\taille.txt", "compact"); Start-Sleep -Seconds 4
   $c2 = Bandeau $p
   Write-Host ("  retour compact  : {0} x {1}" -f $c2.L, $c2.Ht)
   Verifie ([math]::Abs($c2.L - $compact.L) -le 3) "le retour à compact rétrécit la fenêtre"
@@ -101,6 +102,7 @@ try {
     Stop-Process -Id $bloc.Id -Force -ErrorAction SilentlyContinue
   }
 } finally {
+  if (Test-Path "$cfg\journal.txt") { Write-Host "  journal :"; Get-Content "$cfg\journal.txt" | ForEach-Object { Write-Host "    $_" } }
   Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 }
 if ($echecs.Count) { Write-Host "`n$($echecs.Count) échec(s)"; exit 1 }

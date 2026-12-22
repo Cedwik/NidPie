@@ -60,6 +60,14 @@ struct Config {
 }
 
 fn config_path() -> std::path::PathBuf {
+    // versions de test seulement : dossier de réglages à part, pour ne pas toucher aux vrais
+    if cfg!(any(debug_assertions, feature = "essai")) {
+        if let Some(d) = std::env::var_os("NIDPIEBAR_CONFIG_DIR") {
+            let dir = std::path::PathBuf::from(d);
+            let _ = std::fs::create_dir_all(&dir);
+            return dir.join("config.json");
+        }
+    }
     let root = dirs::config_dir().unwrap_or_else(|| ".".into());
     let dir = root.join("NidPieBar");
     let _ = std::fs::create_dir_all(&dir);
@@ -959,6 +967,13 @@ impl NidPieApp {
         if (want - self.bar_size).length() > 1.0 {
             self.bar_size = want;
             self.stable_frames = 0;
+            if cfg!(any(debug_assertions, feature = "essai")) && std::env::var("NIDPIEBAR_DEMO").is_ok() {
+                // journal de l'essai automatique : taille demandée à Windows
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(config_path().with_file_name("journal.txt")) {
+                    let _ = writeln!(f, "taille={size} demande={:.0}x{:.0} ppp={}", want.x, want.y, ctx.pixels_per_point());
+                }
+            }
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(want));
             // ancré en bas à droite tant que l'utilisateur ne l'a pas déplacé
             if c.bar_pos.is_none() {
