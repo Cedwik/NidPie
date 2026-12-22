@@ -229,8 +229,8 @@ fn bar_symbols(c: &Config, sh: &Shared) -> Vec<String> {
 }
 
 /// Données d'exemple pour photographier l'interface pendant la fabrication.
-/// N'existe que dans la version de test (debug) : absent de NidPieBar.exe publié.
-#[cfg(debug_assertions)]
+/// N'existe que dans les versions de test (debug, ou option « essai ») : absent de NidPieBar.exe publié.
+#[cfg(any(debug_assertions, feature = "essai"))]
 fn demo(sh: &Arc<Mutex<Shared>>) -> bool {
     if std::env::var("NIDPIEBAR_DEMO").is_err() {
         return false;
@@ -269,9 +269,18 @@ fn demo(sh: &Arc<Mutex<Shared>>) -> bool {
     s.connected = true;
     true
 }
+/// Version de test seulement : taille du bandeau lue dans « taille.txt » à côté des réglages,
+/// pour que l'essai automatique sous Windows vérifie que la fenêtre suit.
+fn essai_taille() -> Option<String> {
+    if !cfg!(any(debug_assertions, feature = "essai")) || std::env::var("NIDPIEBAR_DEMO").is_err() {
+        return None;
+    }
+    let t = std::fs::read_to_string(config_path().with_file_name("taille.txt")).ok()?;
+    Some(t.trim().to_string())
+}
 /// Version de test seulement : écran ouvert au démarrage pour les photos (alarmes, bandeau, connexion).
 fn demo_tab() -> Option<Tab> {
-    if !cfg!(debug_assertions) {
+    if !cfg!(any(debug_assertions, feature = "essai")) {
         return None;
     }
     match std::env::var("NIDPIEBAR_DEMO_TAB").ok()?.as_str() {
@@ -280,7 +289,7 @@ fn demo_tab() -> Option<Tab> {
         _ => Some(Tab::Alarms),
     }
 }
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, feature = "essai")))]
 fn demo(_sh: &Arc<Mutex<Shared>>) -> bool {
     false
 }
@@ -661,6 +670,10 @@ struct NidPieApp {
     quitting: bool,
     bar_size: egui::Vec2,
     placed: bool,
+    /// images dessinées avant de montrer le bandeau (évite le rectangle blanc au lancement)
+    reveal: u8,
+    /// la fenêtre des réglages doit passer au premier plan (double-clic sur le bandeau, menu de l'icône)
+    panel_focus: bool,
     stable_frames: u32,
     last_pos_check: Instant,
     // formulaires
@@ -679,7 +692,11 @@ struct NidPieApp {
 
 impl NidPieApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        setup_style(&cc.egui_ctx);
+        Self::with_ctx(&cc.egui_ctx)
+    }
+
+    fn with_ctx(egui_ctx: &egui::Context) -> Self {
+        setup_style(egui_ctx);
         let cfg = load_config();
         let first_run = cfg.server_url.is_empty();
         // un jeton de session (64 caractères hexadécimaux) n'est pas montré comme code d'accès
@@ -690,19 +707,19 @@ impl NidPieApp {
 
         let (wake_tx, wake_rx) = mpsc::channel();
         {
-            let (cfg, sh, ctx) = (cfg.clone(), sh.clone(), cc.egui_ctx.clone());
+            let (cfg, sh, ctx) = (cfg.clone(), sh.clone(), egui_ctx.clone());
             std::thread::spawn(move || worker(cfg, sh, ctx, wake_rx));
         }
 
         // événements de l'icône et du menu -> réveillent l'interface même si le bandeau est masqué
         let (ui_tx, ui_rx) = mpsc::channel::<UiMsg>();
         {
-            let (tx, ctx) = (Mutex::new(ui_tx.clone()), cc.egui_ctx.clone());
+            let (tx, ctx) = (Mutex::new(ui_tx.clone()), egui_ctx.clone());
             MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
                 let _ = tx.lock().unwrap().send(UiMsg::Menu(e));
                 ctx.request_repaint();
             })));
-            let (tx, ctx) = (Mutex::new(ui_tx), cc.egui_ctx.clone());
+            let (tx, ctx) = (Mutex::new(ui_tx), egui_ctx.clone());
             TrayIconEvent::set_event_handler(Some(move |e| {
                 let _ = tx.lock().unwrap().send(UiMsg::Tray(e));
                 ctx.request_repaint();
@@ -723,6 +740,8 @@ impl NidPieApp {
             quitting: false,
             bar_size: egui::vec2(260.0, 30.0),
             placed: false,
+            reveal: 0,
+            panel_focus: false,
             stable_frames: 0,
             last_pos_check: Instant::now(),
             pinned: false,
@@ -770,6 +789,7 @@ impl NidPieApp {
                 UiMsg::Tray(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. })
                 | UiMsg::Tray(TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }) => {
                     self.panel_open = true;
+            self.panel_focus = true;
                 }
                 UiMsg::Tray(_) => {}
                 UiMsg::Menu(e) => {
@@ -778,6 +798,7 @@ impl NidPieApp {
                         open_url(&base(&self.cfg.lock().unwrap()));
                     } else if e.id == t.open_panel.id() {
                         self.panel_open = true;
+            self.panel_focus = true;
                         self.tab = Tab::Alarms;
                     } else if e.id == t.show_bar.id() {
                         let v = t.show_bar.is_checked();
@@ -843,7 +864,8 @@ impl NidPieApp {
         };
 
         // même allure que le bandeau de Goulot ; trois tailles au choix (Réglages → Bandeau)
-        let (k, gap, mx): (f32, f32, i8) = match c.bar_size.as_str() {
+        let size = essai_taille().unwrap_or_else(|| c.bar_size.clone());
+        let (k, gap, mx): (f32, f32, i8) = match size.as_str() {
             "grand" => (1.15, 12.0, 12),
             "normal" => (1.0, 9.0, 10),
             _ => (0.9, 6.0, 8),
@@ -852,6 +874,8 @@ impl NidPieApp {
         let frame = egui::Frame::new().fill(FOND).corner_radius(0.0).inner_margin(egui::Margin { left: mx, right: 2, top: 4, bottom: 4 }).stroke(egui::Stroke::new(1.0, FILET2));
         let mut hide = false;
         let inner = frame.show(ui, |ui| {
+            // hauteur de ligne propre au bandeau (les 30 px de la fenêtre des réglages le rendaient trop épais)
+            ui.spacing_mut().interact_size.y = (16.0 * k).round();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = if compact { 3.0 } else { 5.0 };
                 if items.is_empty() || (!status.0.is_empty() && items.iter().all(|i| i.1.is_none())) {
@@ -917,8 +941,18 @@ impl NidPieApp {
         }
         if resp.double_clicked() || resp.secondary_clicked() {
             self.panel_open = true;
+            self.panel_focus = true;
         }
         resp.on_hover_text(tr("Glisser pour déplacer · double-clic ou clic droit : alarmes et réglages"));
+
+        // première apparition : après quelques images, quand taille et place sont réglées
+        if self.reveal < 4 {
+            self.reveal += 1;
+            if self.reveal == 4 && c.bar_visible {
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+            }
+            ctx.request_repaint();
+        }
 
         // ajuste la taille de la fenêtre au contenu
         let want = rect.size() + egui::vec2(2.0, 2.0);
@@ -969,6 +1003,11 @@ impl NidPieApp {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) {
             self.panel_open = false;
+        }
+        if self.panel_focus {
+            self.panel_focus = false;
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
         let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         if !maximized {
@@ -1808,7 +1847,6 @@ fn app_icon() -> std::sync::Arc<egui::IconData> {
 
 fn main() -> eframe::Result {
     autostart::refresh();
-    let cfg = load_config();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("NidPieBar")
@@ -1818,7 +1856,8 @@ fn main() -> eframe::Result {
             .with_always_on_top()
             .with_taskbar(false)
             .with_resizable(false)
-            .with_visible(cfg.bar_visible)
+            // toujours caché au départ : montré par bar_ui une fois dessiné, placé et à la bonne taille
+            .with_visible(false)
             .with_inner_size([260.0, 30.0]),
         ..Default::default()
     };
@@ -1828,6 +1867,57 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Simule un glisser sur le bandeau et vérifie que NidPieBar demande à Windows de déplacer la fenêtre,
+    /// et qu'un double-clic ouvre la fenêtre des réglages et la met au premier plan.
+    #[test]
+    fn bandeau_se_deplace_et_double_clic() {
+        let dir = std::env::temp_dir().join(format!("npb-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("NidPieBar")).unwrap();
+        std::fs::write(dir.join("NidPieBar/config.json"), r#"{"server_url":"http://192.168.1.2:8420","bar_visible":true}"#).unwrap();
+        // SAFETY: test seul, avant tout fil d'exécution qui lirait ces variables
+        unsafe {
+            std::env::set_var("XDG_CONFIG_HOME", &dir);
+            std::env::set_var("APPDATA", &dir);
+            std::env::set_var("NIDPIEBAR_NOTRAY", "1");
+            std::env::set_var("NIDPIEBAR_DEMO", "1");
+        }
+        let ctx = egui::Context::default();
+        let mut app = NidPieApp::with_ctx(&ctx);
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 40.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.bar_ui(ui));
+            out.textures_delta.clear();
+            out.viewport_output.get(&ViewportId::ROOT).map(|v| v.commands.clone()).unwrap_or_default()
+        };
+        let mv = |x: f32| egui::Event::PointerMoved(egui::pos2(x, 15.0));
+        let btn = |x: f32, pressed: bool| egui::Event::PointerButton { pos: egui::pos2(x, 15.0), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        for _ in 0..3 {
+            frame(vec![]);
+        }
+        frame(vec![mv(60.0)]);
+        frame(vec![btn(60.0, true)]);
+        let mut cmds = Vec::new();
+        for x in [66.0, 75.0, 90.0, 110.0] {
+            cmds.extend(frame(vec![mv(x)]));
+        }
+        frame(vec![btn(110.0, false)]);
+        assert!(cmds.iter().any(|c| matches!(c, ViewportCommand::StartDrag)), "pas de StartDrag : {cmds:?}");
+        // double-clic : la fenêtre des réglages s'ouvre
+        assert!(!app.panel_open);
+        let mut frame2 = |events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 40.0))), events, ..Default::default() };
+            ctx.run_ui(input, |ui| app.bar_ui(ui)).textures_delta.clear();
+        };
+        frame2(vec![mv(60.0)]);
+        frame2(vec![btn(60.0, true)]);
+        frame2(vec![btn(60.0, false)]);
+        frame2(vec![btn(60.0, true)]);
+        frame2(vec![btn(60.0, false)]);
+        frame2(vec![]);
+        assert!(app.panel_open);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn http_seulement_a_la_maison() {
         for ok in ["http://192.168.50.220:8420", "http://10.0.0.5", "http://172.20.1.2:8420/", "HTTP://192.168.1.1:80"] {

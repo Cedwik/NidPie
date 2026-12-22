@@ -12,6 +12,10 @@ serde_json = "1.0.154"
 tray-icon = "0.28.0"
 ureq = { version = "3.6.0", default-features = false, features = ["json", "gzip", "native-tls"] }
 
+[features]
+# version d'essai pour la fabrication (données d'exemple) : jamais dans NidPieBar.exe publié
+essai = []
+
 [target."cfg(windows)".dependencies]
 winreg = "0.56.0"
 

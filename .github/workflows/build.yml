@@ -39,6 +39,20 @@ jobs:
       - name: Préparation
         shell: pwsh
         run: Copy-Item nidpiebar/target/release/nidpiebar.exe NidPieBar.exe
+      # le vrai bandeau, lancé sur ce Windows avec des données d'exemple : apparition, taille, déplacement, double-clic.
+      # NidPieBar.exe (ci-dessus) est déjà mis de côté : la version d'essai n'est jamais publiée.
+      - name: Version d'essai
+        working-directory: nidpiebar
+        run: cargo build --release --locked --features essai
+      - name: Essai du bandeau sous Windows
+        shell: pwsh
+        run: ./nidpiebar/essais/bandeau.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: essai-bandeau
+          path: essai-bandeau
+          retention-days: 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: NidPieBar
