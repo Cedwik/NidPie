@@ -1166,24 +1166,32 @@ impl NidPieApp {
         ui.advance_cursor_after_rect(rect);
     }
 
-    /// Les quatre cartes du haut, communes aux trois écrans.
+    /// Les trois cartes du haut et la rangée des favoris, communes aux trois écrans.
     fn summary_cards(&mut self, ui: &mut egui::Ui) {
         let c = self.cfg.lock().unwrap().clone();
-        let (active, total, recent, last, first, connected, status) = {
+        let (active, total, recent, last, favs, connected, status) = {
             let s = self.sh.lock().unwrap();
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
             let recent: Vec<&Alarm> = s.alarms.iter().filter(|a| a.triggered_at.is_some_and(|t| now - t < 86_400)).collect();
             let last = recent.iter().max_by_key(|a| a.triggered_at).map(|a| {
                 format!("{} {} {}", short(&a.symbol), if en() { "at" } else { "à" }, fmt_price(a.triggered_price.unwrap_or(a.price)))
             });
-            let first = bar_symbols(&c, &s).into_iter().next().map(|sym| {
-                let name = s.watch.iter().find(|w| w.symbol == sym).map(|w| w.name.clone()).unwrap_or_else(|| short(&sym).to_string());
-                (name, s.quotes.get(&sym).cloned())
-            });
-            (s.alarms.iter().filter(|a| a.active).count(), s.alarms.len(), recent.len(), last, first, s.connected, s.status.clone())
+            // tous les favoris ★ du site ; sans favori, les symboles du bandeau
+            let mut syms: Vec<String> = s.watch.iter().filter(|w| w.fav).map(|w| w.symbol.clone()).collect();
+            if syms.is_empty() {
+                syms = bar_symbols(&c, &s);
+            }
+            let favs: Vec<(String, Option<Quote>)> = syms
+                .iter()
+                .map(|sym| {
+                    let name = s.watch.iter().find(|w| &w.symbol == sym).map(|w| w.name.clone()).unwrap_or_else(|| short(sym).to_string());
+                    (name, s.quotes.get(sym).cloned())
+                })
+                .collect();
+            (s.alarms.iter().filter(|a| a.active).count(), s.alarms.len(), recent.len(), last, favs, s.connected, s.status.clone())
         };
         let host = base(&c).trim_start_matches("https://").trim_start_matches("http://").to_string();
-        let w = ((ui.available_width() - 3.0 * 12.0) / 4.0).max(120.0);
+        let w = ((ui.available_width() - 2.0 * 12.0) / 3.0).max(120.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             card(ui, w, FILET, tr("Alarmes actives"), &active.to_string(), BLEU, &if en() { format!("of {total} saved") } else { format!("sur {total} enregistrée(s)") }, DIM);
@@ -1197,18 +1205,13 @@ impl NidPieApp {
                 &last.unwrap_or_else(|| tr("aucune")),
                 DIM,
             );
-            match first {
-                Some((name, Some(q))) => {
-                    let col = if q.change_pct >= 0.0 { UP } else { DOWN };
-                    card(ui, w, FILET, name, &format!("{} {}", fmt_price(q.price), cur(&q.currency)), col, &format!("{:+.2} % {}", q.change_pct, tr("aujourd'hui")).replace('.', ","), col);
-                }
-                Some((name, None)) => card(ui, w, FILET, name, "…", MOYEN, &tr("Chargement…"), DIM),
-                None => card(ui, w, FILET, tr("Bandeau"), "—", MOYEN, &tr("aucun symbole"), DIM),
-            }
             let (txt, col) = if connected { (tr("Connecté"), UP) } else if c.server_url.is_empty() { (tr("À configurer"), ACCENT) } else { (tr("Injoignable"), DOWN) };
             let note = if host.is_empty() { status } else { host };
             card_dot(ui, w, tr("Serveur"), &txt, col, &note);
         });
+        if !favs.is_empty() {
+            fav_tiles(ui, &favs);
+        }
     }
 
     fn alarms_tab(&mut self, ui: &mut egui::Ui) {
@@ -1556,6 +1559,41 @@ fn card_dot(ui: &mut egui::Ui, w: f32, title: String, value: &str, vcol: Color32
         });
         ui.add(egui::Label::new(RichText::new(note).color(DIM).size(12.0)).truncate());
         });
+    });
+}
+
+/// Une tuile par favori, de même largeur, sur autant de lignes qu'il faut (deux visibles, le haut de la troisième dépasse pour inviter à faire défiler).
+fn fav_tiles(ui: &mut egui::Ui, favs: &[(String, Option<Quote>)]) {
+    const GAP: f32 = 8.0;
+    const H: f32 = 46.0;
+    let total = ui.available_width();
+    let fit = ((total + GAP) / (150.0 + GAP)).floor().max(1.0) as usize;
+    // peu de favoris : ils se partagent toute la largeur
+    let cols = fit.min(favs.len().max(1));
+    let rows = favs.len().div_ceil(cols);
+    let shown = rows.min(2) as f32;
+    let scroll = if rows > 2 { 12.0 } else { 0.0 };
+    let w = (total - scroll - GAP * (cols as f32 - 1.0)) / cols as f32;
+    egui::ScrollArea::vertical().id_salt("favoris").max_height(shown * H + (shown - 1.0) * GAP + if rows > 2 { GAP + 16.0 } else { 0.0 }).auto_shrink([false, true]).show(ui, |ui| {
+        let (area, _) = ui.allocate_exact_size(egui::vec2(total - scroll, rows as f32 * H + (rows as f32 - 1.0) * GAP), egui::Sense::hover());
+        for (i, (name, q)) in favs.iter().enumerate() {
+            let min = area.min + egui::vec2((i % cols) as f32 * (w + GAP), (i / cols) as f32 * (H + GAP));
+            let r = egui::Rect::from_min_size(min, egui::vec2(w, H));
+            let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+            p.rect_filled(r, 4.0, SURFACE);
+            p.rect_stroke(r, 4.0, egui::Stroke::new(1.0, FILET), egui::StrokeKind::Inside);
+            let (top, bottom, x0, x1) = (r.min.y + 14.0, r.max.y - 14.0, r.min.x + 10.0, r.max.x - 10.0);
+            let (price, pct, col) = match q {
+                Some(q) => (format!("{} {}", fmt_price(q.price), cur(&q.currency)), format!("{:+.2} %", q.change_pct).replace('.', ","), if q.change_pct >= 0.0 { UP } else { DOWN }),
+                None => ("…".to_string(), String::new(), DIM),
+            };
+            p.text(egui::pos2(x0, bottom), egui::Align2::LEFT_CENTER, price, egui::FontId::new(14.0, gras()), TXT);
+            let pr = p.text(egui::pos2(x1, top), egui::Align2::RIGHT_CENTER, pct, egui::FontId::proportional(12.0), col);
+            // nom coupé avant le pourcentage s'il est long ; nom complet au survol
+            let np = p.with_clip_rect(egui::Rect::from_min_max(r.min, egui::pos2(pr.min.x - 6.0, r.max.y)).intersect(ui.clip_rect()));
+            np.text(egui::pos2(x0, top), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(12.0), MOYEN);
+            ui.interact(r, ui.scope_id().with(("favori", i)), egui::Sense::hover()).on_hover_text(name);
+        }
     });
 }
 
