@@ -61,6 +61,13 @@ try {
   Write-Host ("  bandeau compact : {0} x {1} en ({2}, {3})" -f $b.L, $b.Ht, $b.X, $b.Y)
   $compact = $b
 
+  # --- mémoire (sans carte graphique ici : le pilote du PC s'y ajoute)
+  $p.Refresh()
+  $propre = (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)").WorkingSetPrivate / 1MB
+  $reserve = $p.PrivateMemorySize64 / 1MB
+  Write-Host ("  mémoire : {0:N0} Mo propres, {1:N0} Mo réservés" -f $propre, $reserve)
+  Verifie ($propre -lt 40 -and $reserve -lt 150) "la mémoire reste contenue"
+
   # --- la taille de la fenêtre suit le réglage
   [IO.File]::WriteAllText("$cfg\taille.txt", "grand"); Start-Sleep -Seconds 4
   $g = Bandeau $p; Photo "4-grand"
