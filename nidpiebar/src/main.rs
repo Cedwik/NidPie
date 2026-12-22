@@ -52,6 +52,9 @@ struct Config {
     bar_symbols: Vec<String>,
     #[serde(default)]
     bar_pos: Option<[f32; 2]>,
+    /// taille du bandeau : "compact" (par défaut), "normal" ou "grand"
+    #[serde(default)]
+    bar_size: String,
     #[serde(default = "yes")]
     bar_visible: bool,
 }
@@ -428,6 +431,10 @@ fn tr(fr: &str) -> String {
         "Active" => "Active",
         "Déclenchée" => "Triggered",
         "Masquer le bandeau" => "Hide the price bar",
+        "Taille" => "Size",
+        "Compact" => "Compact",
+        "Normal" => "Normal",
+        "Grand" => "Large",
         "Votre liste de suivi est vide." => "Your watchlist is empty.",
         "Connecté au serveur" => "Connected to the server",
         "Glisser pour déplacer · double-clic ou clic droit : alarmes et réglages" => "Drag to move · double-click or right-click: alerts and settings",
@@ -835,27 +842,34 @@ impl NidPieApp {
             (items, (s.status.clone(), active))
         };
 
-        // même allure que le bandeau de Goulot : fond bleu nuit, filet fin, valeurs « symbole prix variation »
-        let frame = egui::Frame::new().fill(FOND).corner_radius(0.0).inner_margin(egui::Margin { left: 12, right: 4, top: 6, bottom: 6 }).stroke(egui::Stroke::new(1.0, FILET2));
+        // même allure que le bandeau de Goulot ; trois tailles au choix (Réglages → Bandeau)
+        let (k, gap, mx): (f32, f32, i8) = match c.bar_size.as_str() {
+            "grand" => (1.15, 12.0, 12),
+            "normal" => (1.0, 9.0, 10),
+            _ => (0.9, 6.0, 8),
+        };
+        let compact = k < 0.95;
+        let frame = egui::Frame::new().fill(FOND).corner_radius(0.0).inner_margin(egui::Margin { left: mx, right: 2, top: 4, bottom: 4 }).stroke(egui::Stroke::new(1.0, FILET2));
         let mut hide = false;
         let inner = frame.show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.spacing_mut().item_spacing.x = if compact { 3.0 } else { 5.0 };
                 if items.is_empty() || (!status.0.is_empty() && items.iter().all(|i| i.1.is_none())) {
                     let t = if status.0.is_empty() { tr("Chargement…") } else { status.0.clone() };
-                    ui.label(RichText::new(t).color(DIM).size(12.0));
+                    ui.label(RichText::new(t).color(DIM).size(12.0 * k));
                 }
                 for (i, (sym, q)) in items.iter().enumerate() {
                     if i > 0 {
-                        ui.add_space(9.0);
+                        ui.add_space(gap);
                     }
-                    ui.label(RichText::new(sym).color(Color32::from_rgb(0x9F, 0xB0, 0xC3)).size(12.0));
+                    ui.label(RichText::new(sym).color(Color32::from_rgb(0x9F, 0xB0, 0xC3)).size(12.0 * k));
                     match q {
                         Some(q) => {
                             let col = if !status.0.is_empty() { DIM } else { TXT };
-                            ui.label(RichText::new(format!("{} {}", fmt_price(q.price), cur(&q.currency))).color(col).size(12.5).family(gras()));
+                            ui.label(RichText::new(format!("{} {}", fmt_price(q.price), cur(&q.currency))).color(col).size(12.5 * k).family(gras()));
                             let (sign, c) = if q.change_pct >= 0.0 { ("+", Color32::from_rgb(0x5F, 0xD0, 0x8A)) } else { ("", DOWN) };
-                            ui.label(RichText::new(format!("{sign}{:.1} %", q.change_pct).replace('.', ",")).color(c).size(12.0));
+                            let pct = if compact { format!("{sign}{:.1}%", q.change_pct) } else { format!("{sign}{:.1} %", q.change_pct) };
+                            ui.label(RichText::new(pct.replace('.', ",")).color(c).size(12.0 * k));
                         }
                         None => {
                             ui.label(RichText::new("…").color(DIM));
@@ -863,19 +877,28 @@ impl NidPieApp {
                     }
                 }
                 if status.1 > 0 {
-                    ui.add_space(9.0);
-                    let txt = if en() { format!("{} alert(s)", status.1) } else { format!("{} alarme(s)", status.1) };
-                    ui.label(RichText::new(txt).color(ACCENT).size(12.0));
+                    ui.add_space(gap);
+                    // nombre d'alarmes actives : une petite cloche dessinée puis le nombre
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(10.0 * k, 12.0 * k), egui::Sense::hover());
+                    let p = ui.painter();
+                    let cc = r.center();
+                    p.circle_filled(cc + egui::vec2(0.0, -0.5 * k), 3.6 * k, ACCENT);
+                    p.rect_filled(egui::Rect::from_center_size(cc + egui::vec2(0.0, 1.8 * k), egui::vec2(8.0 * k, 3.0 * k)), 1.0, ACCENT);
+                    p.circle_filled(cc + egui::vec2(0.0, 4.3 * k), 1.1 * k, ACCENT);
+                    let r = ui.label(RichText::new(status.1.to_string()).color(ACCENT).size(12.0 * k));
+                    r.on_hover_text(if en() { format!("{} active alert(s)", status.1) } else { format!("{} alarme(s) active(s)", status.1) });
                 }
                 // croix : masque le bandeau (il revient par l'icône près de l'horloge)
-                let (r, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+                let sz = if compact { 16.0 } else { 20.0 };
+                let (r, resp) = ui.allocate_exact_size(egui::vec2(sz, sz), egui::Sense::click());
                 if resp.hovered() {
                     ui.painter().rect_filled(r, 3.0, SURVOL);
                 }
                 let c = r.center();
-                let st = egui::Stroke::new(1.3, if resp.hovered() { TXT } else { Color32::from_rgb(0x84, 0x96, 0xAB) });
-                ui.painter().line_segment([c + egui::vec2(-4.0, -4.0), c + egui::vec2(4.0, 4.0)], st);
-                ui.painter().line_segment([c + egui::vec2(4.0, -4.0), c + egui::vec2(-4.0, 4.0)], st);
+                let h = sz * 0.17;
+                let st = egui::Stroke::new(1.2, if resp.hovered() { TXT } else { Color32::from_rgb(0x84, 0x96, 0xAB) });
+                ui.painter().line_segment([c + egui::vec2(-h, -h), c + egui::vec2(h, h)], st);
+                ui.painter().line_segment([c + egui::vec2(h, -h), c + egui::vec2(-h, h)], st);
                 if resp.on_hover_text(tr("Masquer le bandeau")).clicked() {
                     hide = true;
                 }
@@ -887,7 +910,7 @@ impl NidPieApp {
 
         // toute la surface du bandeau : glisser pour déplacer, double-clic / clic droit pour les réglages
         let rect = inner.response.rect;
-        let grab = egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x - 28.0, rect.max.y));
+        let grab = egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x - 22.0, rect.max.y));
         let resp = ui.interact(grab, ui.scope_id().with("bar_drag"), egui::Sense::click_and_drag());
         if resp.drag_started() {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
@@ -1282,6 +1305,15 @@ impl NidPieApp {
                     t.autostart.set_checked(auto);
                 }
             }
+            ui.label(RichText::new(tr("Taille")).color(DIM));
+            let cur_size = match c.bar_size.as_str() { "grand" => 2, "normal" => 1, _ => 0 };
+            let mut pick = cur_size;
+            segmented3(ui, &mut pick, [&tr("Compact"), &tr("Normal"), &tr("Grand")]);
+            if pick != cur_size {
+                let mut cfg = self.cfg.lock().unwrap();
+                cfg.bar_size = ["compact", "normal", "grand"][pick].to_string();
+                save_config(&cfg);
+            }
             if small_button(ui, &tr("Remettre le bandeau en bas à droite")).clicked() {
                 let mut cfg = self.cfg.lock().unwrap();
                 cfg.bar_pos = None;
@@ -1506,6 +1538,29 @@ fn segmented(ui: &mut egui::Ui, first: &mut bool, a: &str, b: &str) -> bool {
         });
     });
     changed
+}
+
+/// Trois choix côte à côte (taille du bandeau).
+fn segmented3(ui: &mut egui::Ui, pick: &mut usize, labels: [&str; 3]) {
+    egui::Frame::new().fill(SURFACE2).stroke(egui::Stroke::new(1.0, FILET2)).corner_radius(3.0).inner_margin(egui::Margin::same(3)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (i, label) in labels.iter().enumerate() {
+                let w = text_width(ui, label, 13.0) + 22.0;
+                let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 24.0), egui::Sense::click());
+                let on = *pick == i;
+                if on {
+                    ui.painter().rect_filled(r, 3.0, Color32::from_rgb(0x2D, 0x3D, 0x51));
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(r, 3.0, SURVOL);
+                }
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, *label, egui::FontId::proportional(13.0), if on { Color32::WHITE } else { MOYEN });
+                if resp.clicked() {
+                    *pick = i;
+                }
+            }
+        });
+    });
 }
 
 fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
