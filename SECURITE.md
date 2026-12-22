@@ -118,3 +118,9 @@ Une autre instance de Claude, qui n'avait rien vu du développement, a relu tout
 | R6 | Basse | Route publique des logos : les marqueurs « introuvable » remplissaient le plafond du cache. | Seuls les vrais logos comptent, marqueurs purgés, 200 téléchargements par minute au plus, contrôle de l'hôte. |
 | R7 | Basse | NidPieBar pouvait suivre une redirection vers http. | `https_only` et aucune redirection suivie ; exemples d'adresse en https. |
 | R8 | Basse | Un symbole venu de Yahoo était affiché sans échappement dans un message. | Échappé. |
+
+## Exception assumée : NidPieBar en http à la maison (22/12/2026)
+
+À la demande de Cédric, qui ne veut pas installer Tailscale sur son PC, NidPieBar accepte de nouveau une adresse **http**, mais seulement vers une **adresse IP du réseau local** (10.x, 172.16 à 31.x, 192.168.x), jamais vers un nom ni vers internet (contrôle `local_http`, couvert par un test). Aucune redirection n'est suivie, si bien qu'une adresse https ne peut pas être détournée vers http.
+
+Risque accepté : le code d'accès (ou le jeton de session) circule en clair sur le réseau de la maison, Wi-Fi compris. NidPieBar l'affiche dans l'onglet Connexion et en pied de fenêtre. Pour supprimer ce risque : Tailscale sur le PC, ou une adresse https locale (nidpie.albatapp.org via Caddy et OVH). Le site et l'appli Android restent en https obligatoire.

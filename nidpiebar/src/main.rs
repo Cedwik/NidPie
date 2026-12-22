@@ -134,8 +134,8 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).build())
         .timeout_global(Some(Duration::from_secs(10)))
-        // jamais de http, même au détour d'une redirection : le jeton ne doit pas circuler en clair
-        .https_only(true)
+        // aucune redirection suivie : une adresse https ne peut jamais être détournée vers http.
+        // Le schéma est choisi par secure() (https, ou http vers une IP de la maison seulement).
         .max_redirects(0)
         .build()
         .new_agent()
@@ -155,10 +155,23 @@ fn secure(c: &Config) -> Result<String, String> {
     if b.is_empty() {
         return Err(tr("Serveur non configuré"));
     }
-    if !b.to_ascii_lowercase().starts_with("https://") {
-        return Err(tr("Adresse non sécurisée : utilisez l'adresse https de NidPie (Réglages)"));
+    if !b.to_ascii_lowercase().starts_with("https://") && !local_http(&b) {
+        return Err(tr("Adresse non sécurisée : utilisez l'adresse https de NidPie, ou l'adresse IP du Zima à la maison (Réglages)"));
     }
     Ok(b)
+}
+
+/// Exception voulue par Cédric (22/12/2026) : http accepté seulement vers une adresse IP du réseau
+/// de la maison (10.x, 172.16-31.x, 192.168.x), jamais vers un nom ni vers internet.
+/// Le code circule alors en clair sur le réseau local : voir SECURITE.md.
+fn local_http(b: &str) -> bool {
+    let Some(rest) = b.strip_prefix("http://").or_else(|| b.strip_prefix("HTTP://")) else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit_once(':').map_or(host, |(h, port)| if port.chars().all(|c| c.is_ascii_digit()) { h } else { "" });
+    match host.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => ip.is_private(),
+        Err(_) => false,
+    }
 }
 
 fn enc(s: &str) -> String {
@@ -459,7 +472,9 @@ fn tr(fr: &str) -> String {
         "Tester et enregistrer" => "Test and save",
         "Connexion…" => "Connecting…",
         "Connecté au serveur ✔" => "Connected to the server ✔",
-        "Adresse non sécurisée : utilisez l'adresse https de NidPie (Réglages)" => "Insecure address: use NidPie's https address (Settings)",
+        "Adresse non sécurisée : utilisez l'adresse https de NidPie, ou l'adresse IP du Zima à la maison (Réglages)" => "Insecure address: use NidPie's https address, or the Zima's IP address at home (Settings)",
+        "Connexion locale non chiffrée : votre code circule en clair sur le réseau de la maison." => "Unencrypted local connection: your code travels in clear text on your home network.",
+        "À la maison sans Tailscale : l'adresse IP du Zima, par exemple http://192.168.50.220:8420 (non chiffré)." => "At home without Tailscale: the Zima's IP address, for example http://192.168.50.220:8420 (unencrypted).",
         "Ouvrir le site" => "Open the site",
         "● Connecté" => "● Connected",
         "Ouvrir NidPie (site)" => "Open NidPie (site)",
@@ -950,7 +965,11 @@ impl NidPieApp {
         p.line_segment([foot.left_top(), foot.right_top()], egui::Stroke::new(1.0, Color32::from_rgb(0x24, 0x31, 0x40)));
         let (left, lcol) = if msg.is_empty() {
             let s = self.sh.lock().unwrap();
-            (if s.connected { tr("Cours vérifiés toutes les 10 secondes") } else { s.status.clone() }, DIM)
+            if s.connected && local_http(&base(&self.cfg.lock().unwrap())) {
+                (tr("Connexion locale non chiffrée : votre code circule en clair sur le réseau de la maison."), ACCENT)
+            } else {
+                (if s.connected { tr("Cours vérifiés toutes les 10 secondes") } else { s.status.clone() }, DIM)
+            }
         } else if msg.starts_with('⚠') {
             (msg.clone(), DOWN)
         } else {
@@ -1328,6 +1347,7 @@ impl NidPieApp {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
             ui.label(RichText::new(tr("Serveur NidPie")).family(gras()).size(16.0).color(TXT));
             ui.label(RichText::new(tr("L'adresse de votre serveur sur le Zima, par exemple https://zima.tailxxxx.ts.net")).color(DIM));
+            ui.label(RichText::new(tr("À la maison sans Tailscale : l'adresse IP du Zima, par exemple http://192.168.50.220:8420 (non chiffré).")).color(DIM).size(12.0));
             labelled(ui, &tr("Adresse"), |ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.f_url).desired_width(420.0).margin(egui::Margin::symmetric(10, 7)).hint_text("https://zima.tailxxxx.ts.net"));
             });
@@ -1344,6 +1364,9 @@ impl NidPieApp {
                 });
             });
             ui.label(RichText::new(tr("Le code d'accès du serveur ouvre le compte du propriétaire.")).color(DIM).size(12.0));
+            if local_http(self.f_url.trim()) {
+                ui.label(RichText::new(format!("⚠ {}", tr("Connexion locale non chiffrée : votre code circule en clair sur le réseau de la maison."))).color(ACCENT).size(12.0));
+            }
             ui.horizontal(|ui| {
                 if primary_button(ui, &tr("Tester et enregistrer")).clicked() {
                     self.test_and_save();
@@ -1750,6 +1773,16 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn http_seulement_a_la_maison() {
+        for ok in ["http://192.168.50.220:8420", "http://10.0.0.5", "http://172.20.1.2:8420/", "HTTP://192.168.1.1:80"] {
+            assert!(local_http(ok), "{ok}");
+        }
+        for no in ["http://8.8.8.8", "http://zimaos.local:8420", "http://100.89.28.108:8420", "http://192.168.1.1.evil.com", "http://192.168.1.1@evil.com", "http://evil.com/192.168.1.1", "https://192.168.1.1", "ftp://192.168.1.1"] {
+            assert!(!local_http(no), "{no}");
+        }
+    }
+
     #[test]
     fn prix() {
         assert_eq!(fmt_price(98450.7), "98\u{202f}451");
