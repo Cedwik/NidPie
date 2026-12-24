@@ -2408,10 +2408,12 @@ dependencies = [
  "dirs",
  "eframe",
  "notify-rust",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "tray-icon",
  "ureq",
+ "windows-sys 0.61.2",
  "winreg",
  "winresource",
 ]

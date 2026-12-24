@@ -90,6 +90,13 @@ try {
   Write-Host ("  après glisser   : ({0}, {1}) au lieu de ({2}, {3})" -f $d.X, $d.Y, $c2.X, $c2.Y)
   Verifie (($c2.X - $d.X) -gt 150 -and ($c2.Y - $d.Y) -gt 80) "le bandeau suit la souris"
 
+  # --- la place choisie est retenue après un redémarrage
+  Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 1
+  $p = Start-Process -FilePath $Exe -PassThru; Start-Sleep -Seconds 5
+  $d2 = Bandeau $p
+  Write-Host ("  après relance   : ({0}, {1})" -f $d2.X, $d2.Y)
+  Verifie ($d2 -and $d2.X -eq $d.X -and $d2.Y -eq $d.Y) "relancé, le bandeau revient où il a été laissé"
+
   # --- double-clic : la fenêtre des réglages s'ouvre, au premier plan
   $x = $d.X + 40; $y = $d.Y + [int]($d.Ht / 2)
   [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300

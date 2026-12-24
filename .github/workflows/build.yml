@@ -47,6 +47,9 @@ jobs:
       - name: Essai du bandeau sous Windows
         shell: pwsh
         run: ./nidpiebar/essais/bandeau.ps1
+      - name: Essai du démarrage lent sous Windows
+        shell: pwsh
+        run: ./nidpiebar/essais/demarrage.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
