@@ -1,6 +1,8 @@
 //! NidPieBar — bandeau de prix + icône de la zone de notification, reliés au serveur NidPie.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod fenetre;
+
 use eframe::egui::{self, Color32, RichText, ViewportBuilder, ViewportCommand, ViewportId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -52,6 +54,9 @@ struct Config {
     bar_symbols: Vec<String>,
     #[serde(default)]
     bar_pos: Option<[f32; 2]>,
+    /// place choisie à la souris, en pixels réels de l'écran (remplace bar_pos)
+    #[serde(default)]
+    bar_px: Option<[i32; 2]>,
     /// taille du bandeau : "compact" (par défaut), "normal" ou "grand"
     #[serde(default)]
     bar_size: String,
@@ -88,7 +93,11 @@ fn load_config() -> Config {
 }
 fn save_config(c: &Config) {
     if let Ok(s) = serde_json::to_string_pretty(c) {
-        let _ = std::fs::write(config_path(), s);
+        // écrit à côté puis remplace : un PC éteint au mauvais moment ne laisse jamais un fichier à moitié écrit
+        let (file, tmp) = (config_path(), config_path().with_extension("tmp"));
+        if std::fs::write(&tmp, s).is_ok() {
+            let _ = std::fs::rename(tmp, file);
+        }
     }
 }
 
@@ -680,16 +689,18 @@ struct NidPieApp {
     tab: Tab,
     quitting: bool,
     bar_size: egui::Vec2,
-    placed: bool,
     /// images dessinées avant de montrer le bandeau (évite le rectangle blanc au lancement)
     reveal: u8,
+    /// fenêtre du bandeau pour Windows, et glisser en cours
+    hwnd: Option<isize>,
+    dragging: bool,
+    start_frames: u8,
     /// la fenêtre des réglages doit passer au premier plan (double-clic sur le bandeau, menu de l'icône)
     panel_focus: bool,
     /// favori montré dans la carte, et depuis quand
     fav_index: usize,
     fav_since: Instant,
     stable_frames: u32,
-    last_pos_check: Instant,
     // formulaires
     pinned: bool,
     f_above: bool,
@@ -706,7 +717,15 @@ struct NidPieApp {
 
 impl NidPieApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::with_ctx(&cc.egui_ctx)
+        let mut app = Self::with_ctx(&cc.egui_ctx);
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(RawWindowHandle::Win32(w)) = cc.window_handle().map(|h| h.as_raw()) {
+            let id = w.hwnd.get();
+            fenetre::voiler(id, true);
+            fenetre::fond_sombre(id);
+            app.hwnd = Some(id);
+        }
+        app
     }
 
     fn with_ctx(egui_ctx: &egui::Context) -> Self {
@@ -753,13 +772,14 @@ impl NidPieApp {
             tab: demo_tab().unwrap_or(if first_run { Tab::Connection } else { Tab::Alarms }),
             quitting: false,
             bar_size: egui::vec2(260.0, 30.0),
-            placed: false,
             reveal: 0,
+            hwnd: None,
+            dragging: false,
+            start_frames: 0,
             panel_focus: false,
             fav_index: 0,
             fav_since: Instant::now(),
             stable_frames: 0,
-            last_pos_check: Instant::now(),
             pinned: false,
             f_above: true,
             f_dir_set: false,
@@ -954,21 +974,13 @@ impl NidPieApp {
         let resp = ui.interact(grab, ui.scope_id().with("bar_drag"), egui::Sense::click_and_drag());
         if resp.drag_started() {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            self.dragging = true;
         }
         if resp.double_clicked() || resp.secondary_clicked() {
             self.panel_open = true;
             self.panel_focus = true;
         }
         resp.on_hover_text(tr("Glisser pour déplacer · double-clic ou clic droit : alarmes et réglages"));
-
-        // première apparition : après quelques images, quand taille et place sont réglées
-        if self.reveal < 4 {
-            self.reveal += 1;
-            if self.reveal == 4 && c.bar_visible {
-                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-            }
-            ctx.request_repaint();
-        }
 
         // ajuste la taille de la fenêtre au contenu
         let want = rect.size() + egui::vec2(2.0, 2.0);
@@ -983,39 +995,51 @@ impl NidPieApp {
                 }
             }
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(want));
-            // ancré en bas à droite tant que l'utilisateur ne l'a pas déplacé
-            if c.bar_pos.is_none() {
-                self.placed = false;
-            }
             ctx.request_repaint();
         } else {
             self.stable_frames += 1;
         }
 
-        // première position : juste au-dessus de la barre des tâches, à droite
-        if !self.placed && self.stable_frames >= 2 {
-            let pos = match c.bar_pos {
-                Some(p) => Some(egui::pos2(p[0], p[1])),
-                None => ctx.input(|i| i.viewport().monitor_size).map(|m| egui::pos2(m.x - want.x - 14.0, m.y - want.y - 58.0)),
-            };
-            if let Some(p) = pos {
-                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(p));
+        self.place_bar(&ctx);
+    }
+
+    /// Tient le bandeau à sa place, et ne le montre qu'une fois dessiné et placé.
+    /// La place n'est enregistrée qu'après un déplacement à la souris : jamais parce que Windows,
+    /// au démarrage ou au branchement d'un écran, a mis la fenêtre ailleurs.
+    fn place_bar(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.hwnd else { return };
+        let Some(r) = fenetre::cadre(id) else { return };
+        if self.dragging {
+            if fenetre::bouton_enfonce() {
+                return;
             }
-            self.placed = true;
+            self.dragging = false;
+            let mut cfg = self.cfg.lock().unwrap();
+            cfg.bar_px = Some([r.x, r.y]);
+            cfg.bar_pos = None;
+            save_config(&cfg);
+            return;
         }
-        // mémorise la position après un déplacement
-        if self.last_pos_check.elapsed() > Duration::from_secs(2) {
-            self.last_pos_check = Instant::now();
-            if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
-                let p = [r.min.x.round(), r.min.y.round()];
-                let mut cfg = self.cfg.lock().unwrap();
-                let auto = ctx.input(|i| i.viewport().monitor_size).map(|m| [(m.x - self.bar_size.x - 14.0).round(), (m.y - self.bar_size.y - 58.0).round()]);
-                let moved = cfg.bar_pos.is_some() || auto.map(|a| (a[0] - p[0]).abs() > 3.0 || (a[1] - p[1]).abs() > 3.0).unwrap_or(false);
-                if self.placed && moved && cfg.bar_pos != Some(p) && cfg.bar_visible {
-                    cfg.bar_pos = Some(p);
-                    save_config(&cfg);
-                }
+        let ppp = ctx.pixels_per_point();
+        let saved = {
+            let cfg = self.cfg.lock().unwrap();
+            cfg.bar_px.or(cfg.bar_pos.map(|p| [(p[0] * ppp).round() as i32, (p[1] * ppp).round() as i32]))
+        };
+        // écran encore éteint ou débranché : coin par défaut en attendant, sans oublier la place choisie
+        let want = saved
+            .filter(|p| fenetre::sur_un_ecran(fenetre::Cadre { x: p[0], y: p[1], ..r }))
+            .or_else(|| fenetre::zone_principale().map(|z| fenetre::coin(z, r.l, r.h)));
+        let Some(want) = want else { return };
+        if [r.x, r.y] != want {
+            fenetre::placer(id, want);
+            ctx.request_repaint();
+        } else if self.reveal < 6 && self.stable_frames >= 2 {
+            // quelques images dessinées à la bonne place et à la bonne taille, puis on dévoile
+            self.reveal += 1;
+            if self.reveal == 6 {
+                fenetre::voiler(id, false);
             }
+            ctx.request_repaint();
         }
     }
 
@@ -1408,8 +1432,8 @@ impl NidPieApp {
             if small_button(ui, &tr("Remettre le bandeau en bas à droite")).clicked() {
                 let mut cfg = self.cfg.lock().unwrap();
                 cfg.bar_pos = None;
+                cfg.bar_px = None;
                 save_config(&cfg);
-                self.placed = false;
             }
         });
         ui.horizontal(|ui| {
@@ -1884,8 +1908,14 @@ impl eframe::App for NidPieApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if self.cfg.lock().unwrap().bar_visible {
+        let visible = self.cfg.lock().unwrap().bar_visible;
+        if visible {
             self.bar_ui(ui);
+        } else if self.start_frames < 3 {
+            // la bibliothèque montre la fenêtre d'office au lancement : on la recache si le bandeau est masqué
+            self.start_frames += 1;
+            ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
+            ui.ctx().request_repaint();
         }
         if self.panel_open {
             let ctx = ui.ctx().clone();
@@ -1942,7 +1972,7 @@ fn main() -> eframe::Result {
             .with_always_on_top()
             .with_taskbar(false)
             .with_resizable(false)
-            // toujours caché au départ : montré par bar_ui une fois dessiné, placé et à la bonne taille
+            // toujours caché au départ : la bibliothèque le montre après la première image, voilé jusqu'à ce que place_bar le dévoile
             .with_visible(false)
             .with_inner_size([260.0, 30.0]),
         wgpu_options: affichage(),
@@ -2026,6 +2056,12 @@ mod tests {
         assert_eq!(clic(&mut app, 689.0), depart + 1, "flèche suivant");
         assert_eq!(clic(&mut app, 665.0), depart, "flèche précédent");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coin_du_bandeau() {
+        let zone = fenetre::Cadre { x: -1920, y: 40, l: 1920, h: 1000 };
+        assert_eq!(fenetre::coin(zone, 600, 28), [-614, 1002]);
     }
 
     #[test]
